@@ -13,6 +13,8 @@ use crate::same::Entry;
 pub const TYPED: &str = "typed";
 pub const VOICE: &str = "voice";
 const MAX_ATTEMPTS: i64 = 3;
+/// A chat never ends, so what was finished long ago may be asked for again.
+const CHAT_REMEMBERS_SECS: i64 = 3 * 86_400;
 
 pub struct Db(Mutex<Connection>);
 
@@ -105,11 +107,18 @@ impl Db {
         )?;
         // same_as: the to-do on the list that this one repeats.
         let tx = conn.transaction()?;
-        if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 1 {
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 1 {
             tx.execute_batch(
                 "ALTER TABLE todos ADD COLUMN same_as INTEGER REFERENCES todos (id);
-                 CREATE INDEX todos_same ON todos (same_as) WHERE same_as IS NOT NULL;
-                 PRAGMA user_version = 1;",
+                 CREATE INDEX todos_same ON todos (same_as) WHERE same_as IS NOT NULL;",
+            )?;
+        }
+        // context: earlier lines of a chat.
+        if version < 2 {
+            tx.execute_batch(
+                "ALTER TABLE items ADD COLUMN context TEXT;
+                 PRAGMA user_version = 2;",
             )?;
         }
         tx.commit()?;
@@ -151,8 +160,8 @@ impl Db {
         for m in &batch.messages {
             tx.execute(
                 "INSERT OR IGNORE INTO items
-                   (source, external_id, thread_id, author, subject, body, url, sent_at, state)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+                   (source, external_id, thread_id, author, subject, body, url, sent_at, state, context)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
                  WHERE NOT EXISTS (SELECT 1 FROM items WHERE external_id = ?2)",
                 params![
                     m.source,
@@ -163,7 +172,8 @@ impl Db {
                     (!m.bulk).then_some(&m.body),
                     m.url,
                     m.sent_at,
-                    if m.bulk { "skipped" } else { "pending" }
+                    if m.bulk { "skipped" } else { "pending" },
+                    (!m.bulk && !m.context.is_empty()).then_some(&m.context),
                 ],
             )?;
         }
@@ -183,13 +193,26 @@ impl Db {
         )?)
     }
 
+    /// External id and time of the newest message of a conversation.
+    pub fn last_in_thread(&self, source: &str, thread: &str) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT external_id, sent_at FROM items WHERE source = ?1 AND thread_id = ?2
+                 ORDER BY sent_at DESC, id DESC LIMIT 1",
+                [source, thread],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// The user's own notes first, they are waiting for them. Then oldest first,
     /// so replies are read after the message they answer.
     pub fn next_pending(&self) -> Result<Option<(i64, Message)>> {
         Ok(self
             .conn()
             .query_row(
-                "SELECT id, external_id, thread_id, author, subject, body, url, sent_at, source
+                "SELECT id, external_id, thread_id, author, subject, body, url, sent_at, source, context
                  FROM items WHERE state = 'pending'
                  ORDER BY source IN ('typed','voice') DESC, sent_at, id LIMIT 1",
                 [],
@@ -203,6 +226,7 @@ impl Db {
                             author: r.get(3)?,
                             subject: r.get(4)?,
                             body: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                            context: r.get::<_, Option<String>>(9)?.unwrap_or_default(),
                             url: r.get(6)?,
                             sent_at: r.get(7)?,
                             bulk: false,
@@ -219,9 +243,12 @@ impl Db {
         let conn = self.conn();
         let mut q = conn.prepare(
             "SELECT t.id, t.title FROM todos t JOIN items i ON i.id = t.item_id
-             WHERE i.source = ?1 AND i.thread_id = ?2 ORDER BY t.id DESC LIMIT 20",
+             WHERE i.source = ?1 AND i.thread_id = ?2
+               AND (i.source <> 'teams' OR t.status IN ('suggested','open') OR i.sent_at > ?3)
+             ORDER BY t.id DESC LIMIT 20",
         )?;
-        let rows = q.query_map([&m.source, &m.thread_id], |r| {
+        let recent = m.sent_at - CHAT_REMEMBERS_SECS;
+        let rows = q.query_map(params![m.source, m.thread_id, recent], |r| {
             Ok(Existing {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -447,7 +474,7 @@ impl Db {
     /// Drops raw text once it is no longer needed. The quote stays with its to-do.
     pub fn forget_before(&self, unix: i64) -> Result<usize> {
         Ok(self.conn().execute(
-            "UPDATE items SET body = NULL
+            "UPDATE items SET body = NULL, context = NULL
              WHERE body IS NOT NULL AND sent_at < ?1 AND state <> 'pending'",
             [unix],
         )?)
@@ -498,6 +525,7 @@ mod tests {
             author: "Jana".into(),
             subject: "Angebot".into(),
             body: "Bitte schicken".into(),
+            context: String::new(),
             url: "https://outlook.office.com/x".into(),
             sent_at,
             bulk: false,
@@ -739,6 +767,28 @@ mod tests {
         let (id, _) = db.next_pending().unwrap().unwrap();
         db.refine(id, true, &two).unwrap();
         assert!(db.todos().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_chat_forgets_finished_todos_after_days_and_keeps_context() {
+        let chat = |id: &str, sent_at| Message {
+            source: "teams".into(),
+            context: "Vorher".into(),
+            ..msg(id, sent_at)
+        };
+        let db = Db::memory();
+        db.store("c", &batch(vec![chat("1", 0)], "a")).unwrap();
+        let (id, m) = db.next_pending().unwrap().unwrap();
+        assert_eq!(m.context, "Vorher");
+        db.finish(id, &[found("A", None, None)]).unwrap();
+        let later = chat("2", CHAT_REMEMBERS_SECS + 1);
+        assert_eq!(db.thread_todos(&later).unwrap().len(), 1, "still open");
+        let todo = db.todos().unwrap()[0].id;
+        db.set_status(todo, Status::Done).unwrap();
+        assert_eq!(db.thread_todos(&chat("2", 60)).unwrap().len(), 1);
+        assert!(db.thread_todos(&later).unwrap().is_empty());
+        let last = db.last_in_thread("teams", "t").unwrap();
+        assert_eq!(last, Some(("1".into(), 0)));
     }
 
     #[test]

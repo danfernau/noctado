@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { api, type Status, type Todo, type View } from "./api";
+import { api, connected, type Status, type Todo, type View } from "./api";
 import { type Mode, NewTodo } from "./NewTodo";
 import { agoLabel, dueLabel, sourceLabel } from "./format";
 
@@ -207,22 +207,23 @@ function Footer(p: {
   onUndo: () => void;
   onSetup: () => void;
 }) {
-  const { live, waiting, model_ready, account, apple_mail } = p.view;
+  const { live, waiting, model_ready } = p.view;
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(t);
   }, []);
 
-  const broken = (!model_ready && live.downloading === null) || !(account || apple_mail) || live.outlook_error || live.mail_error;
+  const broken = (!model_ready && live.downloading === null) || !connected(p.view) || live.outlook_error || live.mail_error || live.teams_error;
   const status = live.downloading !== null
     ? `Modell lädt, ${Math.floor((100 * live.downloading) / p.view.model_size)} %.`
     : !model_ready
     ? "Modell fehlt."
-    : !(account || apple_mail)
-      ? "Kein Postfach verbunden."
+    : !connected(p.view)
+      ? "Keine Quelle verbunden."
       : (live.outlook_error ??
         live.mail_error ??
+        live.teams_error ??
         live.error ??
         (waiting > 0
           ? `Liest ${waiting} ${waiting === 1 ? "Nachricht" : "Nachrichten"} …`

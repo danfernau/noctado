@@ -21,11 +21,15 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
-use connectors::outlook::Outlook;
+use connectors::microsoft::{Access, Graph};
+use connectors::{outlook, teams};
 use db::{Status, TYPED, Todo, VOICE};
 use error::{Error, Result};
 use model::QWEN_4B;
-use pipeline::{ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, WELCOMED};
+use pipeline::{
+    ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, TEAMS, TEAMS_ME,
+    TEAMS_SINCE, WELCOMED,
+};
 use speech::Speech;
 
 type Nox<'a> = State<'a, Arc<Core>>;
@@ -39,6 +43,7 @@ struct View {
     client_id: Option<String>,
     account: Option<String>,
     apple_mail: bool,
+    teams: Option<String>,
     speech: bool,
     welcome: bool,
     live: Live,
@@ -54,6 +59,7 @@ fn view(core: Nox, speech: State<Speech>) -> Result<View> {
         client_id: core.db.get(CLIENT_ID)?,
         account: core.db.get(ACCOUNT)?,
         apple_mail: core.db.get(MAIL)?.is_some(),
+        teams: core.db.get(TEAMS)?,
         speech: speech.available(),
         welcome: core.db.get(WELCOMED)?.is_none(),
         live: core.live(),
@@ -148,40 +154,97 @@ async fn download_model(core: Nox<'_>) -> Result<()> {
 
 #[tauri::command]
 async fn connect_outlook(core: Nox<'_>, client_id: String) -> Result<()> {
-    if core.live().connecting {
+    if core.live().connecting.is_some() {
         return Ok(());
     }
-    core.update(|l| (l.connecting, l.outlook_error) = (true, None));
-    let result = connect(&core, client_id.trim()).await;
+    core.update(|l| (l.connecting, l.outlook_error) = (Some("outlook"), None));
+    let result = login_outlook(&core, client_id.trim()).await;
     core.update(|l| {
-        l.connecting = false;
+        l.connecting = None;
         l.outlook_error = result.err().map(|e| e.to_string());
     });
     core.wake.notify_one();
     Ok(())
 }
 
-async fn connect(core: &Core, client_id: &str) -> Result<()> {
-    let mut outlook = Outlook::login(client_id, open_link).await?;
-    let me = outlook.account().await?;
-    keychain::save(outlook.refresh_token())?;
+async fn login_outlook(core: &Core, client_id: &str) -> Result<()> {
+    let Some(mut graph) = login(core, &outlook::ACCESS, client_id).await? else {
+        return Ok(());
+    };
+    let me = graph.account().await?;
+    keychain::save("outlook", graph.refresh_token())?;
     if core.db.get(ACCOUNT)?.as_deref() != Some(&me.address) {
         core.db.set(CURSOR, None)?;
     }
     core.db.set(CLIENT_ID, Some(client_id))?;
     core.db.set(MY_NAME, Some(&me.name))?;
     core.db.set(ACCOUNT, Some(&me.address))?;
-    *core.outlook.lock().await = Some(outlook);
+    *core.outlook.lock().await = Some(graph);
     Ok(())
+}
+
+#[tauri::command]
+async fn connect_teams(core: Nox<'_>, client_id: String) -> Result<()> {
+    if core.live().connecting.is_some() {
+        return Ok(());
+    }
+    core.update(|l| (l.connecting, l.teams_error) = (Some(teams::SOURCE), None));
+    let result = login_teams(&core, client_id.trim()).await;
+    core.update(|l| {
+        l.connecting = None;
+        l.teams_error = result.err().map(|e| e.to_string());
+    });
+    core.wake.notify_one();
+    Ok(())
+}
+
+async fn login_teams(core: &Core, client_id: &str) -> Result<()> {
+    let Some(mut graph) = login(core, &teams::ACCESS, client_id).await? else {
+        return Ok(());
+    };
+    let me = graph.account().await?;
+    keychain::save(teams::SOURCE, graph.refresh_token())?;
+    if core.db.get(TEAMS_ME)?.as_deref() != Some(&me.id) {
+        core.db.set(TEAMS_SINCE, None)?;
+    }
+    core.db.set(CLIENT_ID, Some(client_id))?;
+    core.db.set(MY_NAME, Some(&me.name))?;
+    core.db.set(TEAMS_ME, Some(&me.id))?;
+    core.db.set(TEAMS, Some(&me.address))?;
+    *core.teams.lock().await = Some(graph);
+    Ok(())
+}
+
+/// None if the user gave up, e.g. because an admin has to approve first.
+async fn login(core: &Core, access: &'static Access, client_id: &str) -> Result<Option<Graph>> {
+    tokio::select! {
+        graph = Graph::login(access, client_id, open_link) => graph.map(Some),
+        _ = core.cancel.notified() => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn cancel_login(core: Nox) {
+    core.cancel.notify_waiters();
 }
 
 #[tauri::command]
 async fn disconnect_outlook(core: Nox<'_>) -> Result<()> {
     *core.outlook.lock().await = None;
-    keychain::clear()?;
+    keychain::clear("outlook")?;
     core.db.set(ACCOUNT, None)?;
     core.db.set(CURSOR, None)?;
     core.update(|l| l.outlook_error = None);
+    Ok(())
+}
+
+#[tauri::command]
+async fn disconnect_teams(core: Nox<'_>) -> Result<()> {
+    *core.teams.lock().await = None;
+    keychain::clear(teams::SOURCE)?;
+    core.db.set(TEAMS, None)?;
+    core.db.set(TEAMS_SINCE, None)?;
+    core.update(|l| l.teams_error = None);
     Ok(())
 }
 
@@ -303,6 +366,9 @@ pub fn run() {
             download_model,
             connect_outlook,
             disconnect_outlook,
+            connect_teams,
+            disconnect_teams,
+            cancel_login,
             connect_mail,
             disconnect_mail,
             add_todo,

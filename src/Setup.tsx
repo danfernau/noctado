@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { api, type View } from "./api";
+import { api, type Microsoft, type View } from "./api";
 import { gb } from "./format";
 
 function Row(p: { name: string; note: string; ok?: boolean; error?: string | null; children?: ReactNode }) {
@@ -15,11 +15,82 @@ function Row(p: { name: string; note: string; ok?: boolean; error?: string | nul
   );
 }
 
+/** Outlook and Teams sign in separately, so each only gets the right it needs. */
+function MicrosoftSource(p: {
+  view: View;
+  source: Microsoft;
+  name: string;
+  note: string;
+  account: string | null;
+  error: string | null;
+}) {
+  const { connecting } = p.view.live;
+  const [clientId, setClientId] = useState(p.view.client_id ?? "");
+  const [form, setForm] = useState(p.error !== null);
+  if (p.account !== null && !p.error)
+    return (
+      <Row name={p.name} ok note={`Verbunden als ${p.account}`}>
+        <button className="link" onClick={() => void api.disconnectMicrosoft(p.source)}>
+          Trennen
+        </button>
+      </Row>
+    );
+  const waiting = connecting === p.source;
+  const input = `client-${p.source}`;
+  return (
+    <>
+      <Row name={p.name} note={p.note} error={p.error}>
+        {form ? null : (
+          <button className="primary" onClick={() => setForm(true)}>
+            Verbinden
+          </button>
+        )}
+      </Row>
+      {form ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void api.connectMicrosoft(p.source, clientId);
+          }}
+        >
+          <label htmlFor={input}>Anwendungs-ID aus Microsoft Entra</label>
+          <input
+            id={input}
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            placeholder="00000000-0000-0000-0000-000000000000"
+            pattern="\s*[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\s*"
+            title="Format: 00000000-0000-0000-0000-000000000000"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+          <div>
+            <button className="primary" disabled={connecting !== null}>
+              {waiting ? "Weiter im Browser …" : "Mit Microsoft anmelden"}
+            </button>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                if (waiting) void api.cancelLogin();
+                else setForm(false);
+              }}
+            >
+              Abbrechen
+            </button>
+          </div>
+          {waiting ? (
+            <p>Verlangt Microsoft eine Administratorgenehmigung, dort anfragen und hier später noch einmal anmelden.</p>
+          ) : null}
+        </form>
+      ) : null}
+    </>
+  );
+}
+
 export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => void; onWelcome: () => void }) {
   const { live } = view;
-  const outlook = view.account !== null && !live.outlook_error;
-  const [clientId, setClientId] = useState(view.client_id ?? "");
-  const [form, setForm] = useState(live.outlook_error !== null);
   const [asking, setAsking] = useState(false);
   const [mailError, setMailError] = useState<string>();
 
@@ -49,49 +120,22 @@ export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => v
             </button>
           </Row>
         )}
-        {outlook ? (
-          <Row name="Outlook" ok note={`Verbunden als ${view.account}`}>
-            <button className="link" onClick={() => void api.disconnectOutlook()}>
-              Trennen
-            </button>
-          </Row>
-        ) : (
-          <Row
-            name="Outlook"
-            note="Direkt bei Microsoft, ohne Apple Mail. Braucht eine Anwendungs-ID."
-            error={live.outlook_error}
-          >
-            {form ? null : (
-              <button className="primary" onClick={() => setForm(true)}>
-                Verbinden
-              </button>
-            )}
-          </Row>
-        )}
-        {form && !outlook ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void api.connectOutlook(clientId);
-            }}
-          >
-            <label htmlFor="client">Anwendungs-ID aus Microsoft Entra</label>
-            <input
-              id="client"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              placeholder="00000000-0000-0000-0000-000000000000"
-              pattern="\s*[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\s*"
-              title="Format: 00000000-0000-0000-0000-000000000000"
-              autoComplete="off"
-              spellCheck={false}
-              required
-            />
-            <button className="primary" disabled={live.connecting}>
-              {live.connecting ? "Weiter im Browser …" : "Mit Microsoft anmelden"}
-            </button>
-          </form>
-        ) : null}
+        <MicrosoftSource
+          view={view}
+          source="outlook"
+          name="Outlook"
+          note="Direkt bei Microsoft, ohne Apple Mail. Braucht eine Anwendungs-ID."
+          account={view.account}
+          error={live.outlook_error}
+        />
+        <MicrosoftSource
+          view={view}
+          source="teams"
+          name="Teams"
+          note="Einzel- und Gruppenchats, keine Kanäle. Braucht eine Anwendungs-ID."
+          account={view.teams}
+          error={live.teams_error}
+        />
         <p>Nox liest nur. Es kann nichts senden, ändern oder löschen.</p>
       </section>
 

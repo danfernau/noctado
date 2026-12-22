@@ -9,3 +9,4 @@ src-tauri/binaries
 eval/*
 !eval/synthetic.jsonl
 !eval/duplicates-*.json
+!eval/chats-*.jsonl

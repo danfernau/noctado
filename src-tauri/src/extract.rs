@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Weekday};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::connectors::Message;
+use crate::connectors::{Message, teams};
 use crate::error::Result;
 
 /// About 2,500 tokens. Long mails put the request at the top.
@@ -152,11 +152,30 @@ fn due(f: &Found, source: &str, sent: NaiveDate) -> Option<String> {
     }
     let date = NaiveDate::parse_from_str(f.due.as_deref()?, "%Y-%m-%d").ok()?;
     let date = match named_weekday(&stated) {
-        // Small models miscount days; "Friday" is never a Saturday.
-        Some(day) if date.weekday() != day => next(day, sent)?,
+        // Small models miscount days: "Friday" is never a Saturday, nor the one in ten days.
+        Some(day) if date.weekday() != day || !far(&stated) => next(day, sent)?,
         _ => date,
     };
     (date >= sent && date <= sent + Days::new(366)).then(|| date.to_string())
+}
+
+/// Whether the words may mean a later week or a certain date, not just the next such day.
+fn far(squashed: &str) -> bool {
+    squashed.contains(|c: char| c.is_ascii_digit())
+        || [
+            "next",
+            "week",
+            "after",
+            "nächst",
+            "naechst",
+            "übernächst",
+            "woche",
+            "darauf",
+            "month",
+            "monat",
+        ]
+        .iter()
+        .any(|w| squashed.contains(w))
 }
 
 fn named_weekday(squashed: &str) -> Option<Weekday> {
@@ -204,6 +223,20 @@ fn calendar(from: NaiveDate) -> String {
         .join("\n")
 }
 
+const CHAT: &str = "
+
+The message is a chat, one line per message as \"name: text\". Lines by User were written by the \
+user. <earlier> was read before and only helps to understand the new lines: take no to-dos from it.
+- quote only words from new lines of other people, without the name.
+- A request counts even if it is short, e.g. \"kannst du das bis morgen?\". Name in the title what \
+it is about, using the earlier lines.
+- @User is the user. A request that names somebody else with @ is for them, not for the user.
+- Look at the lines after a request: if the user then writes that it is done, or answers the \
+question, there is nothing left to do. Only a promise such as \"mach ich\" keeps it a to-do.
+- One line may ask for two things. Then make two entries.
+- \"heute\" or \"today\" in a request is its deadline.
+- Not a to-do: invitations for lunch or coffee, jokes, reactions.";
+
 pub fn prompt(m: &Message, me: &str, known: &[Existing]) -> (String, String) {
     let known = if known.is_empty() {
         "none".into()
@@ -214,15 +247,22 @@ pub fn prompt(m: &Message, me: &str, known: &[Existing]) -> (String, String) {
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let chat = m.source == teams::SOURCE;
+    let earlier = if chat && !m.context.is_empty() {
+        format!("<earlier>\n{}\n</earlier>\n", m.context)
+    } else {
+        String::new()
+    };
     let user = format!(
         "User: {me}\nCalendar:\n{}\n\nKnown to-dos from this conversation:\n{known}\n\n\
-         From: {}\nSubject: {}\n<message>\n{}\n</message>",
+         From: {}\nSubject: {}\n{earlier}<message>\n{}\n</message>",
         calendar(local_date(m.sent_at)),
         m.author,
         m.subject,
         clip(&m.body, MAX_BODY),
     );
-    (SYSTEM.into(), user)
+    let rules = if chat { CHAT } else { "" };
+    (format!("{SYSTEM}{rules}"), user)
 }
 
 pub fn schema(known: &[Existing]) -> Value {
@@ -271,6 +311,12 @@ pub fn check(raw: &str, m: &Message, known: &[Existing]) -> Result<Vec<Found>> {
         return Ok(Vec::new());
     }
     let source = squash(&format!("{} {}", m.subject, clip(&m.body, MAX_BODY)));
+    let asked = if m.source == teams::SOURCE {
+        let lines: Vec<&str> = m.body.lines().filter(|l| !teams::asks_others(l)).collect();
+        squash(&lines.join(" "))
+    } else {
+        source.clone()
+    };
     let sent = local_date(m.sent_at);
     let mut kept: Vec<Found> = Vec::new();
 
@@ -281,7 +327,7 @@ pub fn check(raw: &str, m: &Message, known: &[Existing]) -> Result<Vec<Found>> {
         f.title = f.title.trim().trim_end_matches('.').to_string();
         f.quote = f.quote.trim().to_string();
         let quote = squash(&f.quote);
-        if f.title.is_empty() || quote.chars().count() < 4 || !source.contains(&quote) {
+        if f.title.is_empty() || quote.chars().count() < 4 || !asked.contains(&quote) {
             continue;
         }
         f.due = due(&f, &source, sent);
@@ -408,6 +454,7 @@ mod tests {
             subject: "Angebot".into(),
             body: body.into(),
             url: String::new(),
+            context: String::new(),
             // Tue 2026-12-22 12:00 UTC
             sent_at: 1_797_940_800,
             bulk: false,
@@ -434,6 +481,7 @@ mod tests {
             subject: String::new(),
             body: body.into(),
             url: String::new(),
+            context: String::new(),
             sent_at: "2026-12-22T12:00:00Z"
                 .parse::<DateTime<chrono::Utc>>()
                 .unwrap()
@@ -608,6 +656,41 @@ mod tests {
             "Kannst du den Newsletter abbestellen?",
             false
         ));
+    }
+
+    #[test]
+    fn a_plain_weekday_is_the_next_one() {
+        let quoted = |s: &str| format!("\"{s}\"");
+        let due_of = |body: &str, deadline: &str, due: &str| {
+            let raw = raw_deadline("A", &quoted(due), body, "null", deadline);
+            check(&raw, &msg(body), &[]).unwrap().remove(0).due
+        };
+        let due = due_of("Please review it by Friday", "by Friday", "2027-01-01");
+        assert_eq!(due.as_deref(), Some("2026-12-25"));
+        let due = due_of(
+            "Bitte bis Freitag nächster Woche",
+            "Freitag nächster Woche",
+            "2027-01-01",
+        );
+        assert_eq!(due.as_deref(), Some("2027-01-01"));
+        let due = due_of("Bitte bis Freitag, 8.1.", "Freitag, 8.1.", "2027-01-08");
+        assert_eq!(due.as_deref(), Some("2027-01-08"));
+    }
+
+    #[test]
+    fn chats_have_context_and_own_lines_ask_nothing() {
+        let m = Message {
+            source: teams::SOURCE.into(),
+            context: "Jana: Es geht ums Angebot".into(),
+            ..msg("User: Schickst du mir den Vertrag?\nJana: Kannst du es bis morgen schicken?")
+        };
+        let (system, user) = prompt(&m, "Daniel", &[]);
+        assert!(system.contains("<earlier>") && user.contains("Es geht ums Angebot\n</earlier>"));
+        assert!(!prompt(&msg("x"), "Daniel", &[]).0.contains("<earlier>"));
+        let kept = |q: &str| check(&raw("A", "null", q, "null"), &m, &[]).unwrap().len();
+        assert_eq!(kept("Kannst du es bis morgen schicken?"), 1);
+        assert_eq!(kept("Schickst du mir den Vertrag?"), 0);
+        assert_eq!(kept("Es geht ums Angebot"), 0);
     }
 
     #[test]

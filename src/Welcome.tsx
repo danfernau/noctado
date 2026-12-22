@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { api, type View } from "./api";
+import { api, connected as anySource, type View } from "./api";
 import { gb, leftLabel } from "./format";
 import { Moon } from "./Moon";
 
@@ -69,7 +69,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
   const [since, setSince] = useState<number>();
   const [start, setStart] = useState<{ at: number; bytes: number }>();
   const [most, setMost] = useState(0);
-  const connected = view.apple_mail || view.account !== null;
+  const connected = anySource(view);
 
   const [wasReady, setWasReady] = useState(view.model_ready);
   if (wasReady !== view.model_ready) {
@@ -117,7 +117,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
     {
       picture: DEMO,
       title: "Deine To-dos finden sich selbst.",
-      text: "Nox liest im Hintergrund deine Mails und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein.",
+      text: "Nox liest im Hintergrund deine Mails und Chats und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein.",
       main: "Weiter",
       act: next,
     },
@@ -169,7 +169,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
             {p.main} <kbd>↵</kbd>
           </button>
           {p.later ? <button onClick={p.later}>Später</button> : null}
-          {p.outlook ? <button onClick={() => onDone(true)}>Outlook verbinden</button> : null}
+          {p.outlook ? <button onClick={() => onDone(true)}>Outlook oder Teams</button> : null}
         </div>
         {p.error ? <p className="error">{p.error}</p> : null}
         <div className="dots" role="img" aria-label={`Schritt ${page + 1} von 3`}>
@@ -188,7 +188,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
       <div className="page" key="loading">
         <Moon lit={failed ? 0 : lit} pulse={!failed} />
         <h1 tabIndex={-1} ref={focus}>
-          {failed ? "Modell konnte nicht geladen werden." : reading ? "Nox liest deine letzten Mails." : "Nox macht sich bereit."}
+          {failed ? "Modell konnte nicht geladen werden." : reading ? "Nox liest deine letzten Nachrichten." : "Nox macht sich bereit."}
         </h1>
         <p className={failed ? "error" : "count"}>
           {failed
@@ -197,7 +197,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
               ? `${gb(live.downloading)} von ${gb(view.model_size)} GB${left}`
               : view.waiting > 0
                 ? `Noch ${view.waiting}`
-                : (live.error ?? "Schaut nach neuen Mails …")}
+                : (live.error ?? "Schaut nach neuen Nachrichten …")}
         </p>
         <div className="next">
           {failed ? (

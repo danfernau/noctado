@@ -18,6 +18,11 @@ export type Todo = {
   also: Also[];
 };
 
+/** Sources behind a Microsoft login. */
+export type Microsoft = "outlook" | "teams";
+
+export const connected = (v: View) => v.apple_mail || v.account !== null || v.teams !== null;
+
 export type View = {
   todos: Todo[];
   waiting: number;
@@ -26,14 +31,16 @@ export type View = {
   client_id: string | null;
   account: string | null;
   apple_mail: boolean;
+  teams: string | null;
   speech: boolean;
   /** Not seen the introduction yet. */
   welcome: boolean;
   live: {
     downloading: number | null;
     model_error: string | null;
-    connecting: boolean;
+    connecting: Microsoft | null;
     outlook_error: string | null;
+    teams_error: string | null;
     mail_error: string | null;
     busy: boolean;
     error: string | null;
@@ -53,8 +60,9 @@ export const api = {
   openSource: (id: number) => invoke("open_source", { id }),
   welcomed: () => invoke("welcomed"),
   downloadModel: () => invoke("download_model"),
-  connectOutlook: (clientId: string) => invoke("connect_outlook", { clientId }),
-  disconnectOutlook: () => invoke("disconnect_outlook"),
+  connectMicrosoft: (source: Microsoft, clientId: string) => invoke(`connect_${source}`, { clientId }),
+  disconnectMicrosoft: (source: Microsoft) => invoke(`disconnect_${source}`),
+  cancelLogin: () => invoke("cancel_login"),
   connectMail: () => invoke("connect_mail"),
   disconnectMail: () => invoke("disconnect_mail"),
 };

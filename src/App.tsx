@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { api, on, type View } from "./api";
+import { api, connected, on, type View } from "./api";
 import { List } from "./List";
 import type { Mode } from "./NewTodo";
 import { Moon } from "./Moon";
@@ -49,7 +49,7 @@ export function App() {
     };
   }, [load, show]);
 
-  const ready = view?.model_ready && (view.apple_mail || view.account !== null);
+  const ready = view?.model_ready && connected(view);
   const settings = setup ?? (!ready && view?.todos.length === 0);
 
   const welcome = intro ?? view?.welcome;

@@ -10,6 +10,11 @@ struct Case {
     author: String,
     #[serde(default)]
     subject: String,
+    /// "teams" for chats, with earlier lines as context.
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    context: String,
     body: String,
     /// ISO date the message was sent.
     sent: String,
@@ -49,7 +54,8 @@ async fn main() {
                 .parse::<chrono::DateTime<chrono::Utc>>()
                 .unwrap();
             let m = Message {
-                source: "eval".into(),
+                source: c.source.clone(),
+                context: c.context.clone(),
                 external_id: i.to_string(),
                 thread_id: String::new(),
                 author: c.author.clone(),

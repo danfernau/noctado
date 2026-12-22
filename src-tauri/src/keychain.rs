@@ -1,4 +1,4 @@
-//! The Outlook login lives in the macOS keychain, never in the database.
+//! The Microsoft logins live in the macOS keychain, never in the database.
 
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -7,23 +7,22 @@ use security_framework::passwords::{
 use crate::error::{Error, Result};
 
 const SERVICE: &str = "com.nox.desktop";
-const ACCOUNT: &str = "outlook";
 const NOT_FOUND: i32 = -25300;
 
-pub fn load() -> Result<Option<String>> {
-    match get_generic_password(SERVICE, ACCOUNT) {
+pub fn load(source: &str) -> Result<Option<String>> {
+    match get_generic_password(SERVICE, source) {
         Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(e) => Err(failed(e)),
     }
 }
 
-pub fn save(token: &str) -> Result<()> {
-    set_generic_password(SERVICE, ACCOUNT, token.as_bytes()).map_err(failed)
+pub fn save(source: &str, token: &str) -> Result<()> {
+    set_generic_password(SERVICE, source, token.as_bytes()).map_err(failed)
 }
 
-pub fn clear() -> Result<()> {
-    match delete_generic_password(SERVICE, ACCOUNT) {
+pub fn clear(source: &str) -> Result<()> {
+    match delete_generic_password(SERVICE, source) {
         Err(e) if e.code() != NOT_FOUND => Err(failed(e)),
         _ => Ok(()),
     }

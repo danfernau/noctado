@@ -132,6 +132,7 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
         source: SOURCE.into(),
         thread_id: thread.unwrap_or_else(|| id.clone()),
         author: author.into(),
+        context: String::new(),
         subject: mail.subject().unwrap_or_default().into(),
         bulk: body.is_empty() || is_bulk(address, &text, list),
         body,

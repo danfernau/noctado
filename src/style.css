@@ -80,6 +80,7 @@ footer button:hover, .link:hover { color: var(--deep); }
 .setup { flex: 1; overflow-y: auto; width: min(440px, 100% - 48px); margin: 0 auto; padding: 16px 0 32px; display: flex; flex-direction: column; gap: 32px; }
 .setup section { display: flex; flex-direction: column; gap: 12px; }
 .setup form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.setup form div { display: flex; align-items: center; gap: 20px; }
 .setup h1 { font-size: 16px; line-height: 24px; font-weight: 600; }
 .setup h2 { padding: 0; font-size: 14px; color: var(--ink); }
 .setup p, .setup label { color: var(--slate); font-size: 13px; }

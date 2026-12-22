@@ -1,5 +1,7 @@
 pub mod apple_mail;
+pub mod microsoft;
 pub mod outlook;
+pub mod teams;
 
 /// One message from any source, already reduced to plain text.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +13,8 @@ pub struct Message {
     pub author: String,
     pub subject: String,
     pub body: String,
+    /// What was said before in a chat, already read. Only helps to understand the body.
+    pub context: String,
     pub url: String,
     /// Unix seconds.
     pub sent_at: i64,

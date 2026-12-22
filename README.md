@@ -41,13 +41,19 @@ Standardweg, ohne Registrierung: Nox fragt das laufende Mail-Programm per AppleS
 
 `cargo test --lib real_mail -- --ignored --nocapture` prüft den Abruf am echten Postfach und gibt nur Zahlen aus.
 
-## Outlook ohne Apple Mail
+## Teams
 
-Einmal pro Organisation im [Entra Admin Center](https://entra.microsoft.com) unter App-Registrierungen:
+Einzel-, Gruppen- und Besprechungschats, keine Kanäle. Beim ersten Mal die letzten 24 Stunden, danach alle zwei Minuten Neues. Neue Zeilen eines Chats liest das Modell zusammen, die letzten sechs davor als Zusammenhang. Eigene Zeilen werden nie zum To-do.
+
+Braucht eine Anwendungs-ID (nächster Abschnitt) mit `Chat.Read`. Nur Firmenkonten, private Microsoft-Konten unterstützt die Schnittstelle nicht.
+
+## Anwendungs-ID für Teams und Outlook
+
+Eine ID reicht für beide, die Anmeldung ist getrennt: Teams bekommt nie Zugriff auf Mails und umgekehrt. Einmal pro Organisation im [Entra Admin Center](https://entra.microsoft.com) unter App-Registrierungen:
 
 1. **Neue Registrierung**, Unterstützte Kontotypen **Mehrere Entra ID-Mandanten**. Bei „Nur einzelner Mandant“ schlägt die Anmeldung fehl.
 2. Verwalten → **Authentifizierung** → Umleitungs-URI hinzufügen → Plattform für Mobil- und Desktopanwendungen (nicht „Web“), eigene URI `http://localhost`. Kein Geheimnis anlegen.
-3. Verwalten → **API-Berechtigungen**, Microsoft Graph, delegiert: `User.Read`, `Mail.Read`, `offline_access`. Je nach Richtlinie muss ein Admin zustimmen.
+3. Verwalten → **API-Berechtigungen**, Microsoft Graph, delegiert: `User.Read`, `offline_access`, dazu `Chat.Read` für Teams und `Mail.Read` für Outlook. Nach Microsofts Standardrichtlinie muss ein Admin beides freigeben: **Administratorzustimmung erteilen**.
 4. Übersicht → **Anwendungs-ID (Client-ID)** kopieren und in Nox eintragen. Nicht die Verzeichnis-ID.
 
 ## Modell messen
@@ -56,6 +62,8 @@ Einmal pro Organisation im [Entra Admin Center](https://entra.microsoft.com) unt
 cd src-tauri
 cargo run --example eval -- binaries/llama/llama-server <modell.gguf> ../eval/synthetic.jsonl
 ```
+
+Chats: dasselbe mit `../eval/chats-4.jsonl`.
 
 Erkennung doppelter To-dos: `cargo run --example duplicates -- binaries/llama/llama-server <modell.gguf> ../eval/duplicates-6.json`
 

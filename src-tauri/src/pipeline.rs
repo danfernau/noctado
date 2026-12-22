@@ -8,8 +8,8 @@ use serde::Serialize;
 use tokio::sync::Notify;
 
 use crate::connectors::apple_mail::AppleMail;
-use crate::connectors::outlook::Outlook;
-use crate::connectors::{Batch, Message};
+use crate::connectors::microsoft::{Access, Graph};
+use crate::connectors::{Batch, Message, outlook, teams};
 use crate::db::{Db, TYPED, VOICE};
 use crate::error::{Error, Result};
 use crate::extract::Found;
@@ -20,8 +20,8 @@ use crate::{extract, keychain};
 
 const EVERY: Duration = Duration::from_secs(120);
 const KEEP_TEXT_DAYS: i64 = 30;
-/// The first check looks this far back. Later ones overlap by as much, for mail that
-/// Mail itself received late; known messages are skipped.
+/// The first check of Mail and Teams looks this far back. Later ones for Mail overlap by
+/// as much, for mail that Mail itself received late; known messages are skipped.
 const MAIL_WINDOW_SECS: i64 = 86_400;
 const MAIL_BATCH: usize = 10;
 
@@ -32,6 +32,11 @@ pub const ACCOUNT: &str = "outlook_account";
 pub const MAIL: &str = "mail";
 /// Unix seconds of the last complete look into Apple Mail.
 pub const MAIL_CURSOR: &str = "mail_cursor";
+/// Name shown while Teams is connected, and the user's id there.
+pub const TEAMS: &str = "teams_account";
+pub const TEAMS_ME: &str = "teams_me";
+/// Unix seconds; nothing older is ever read.
+pub const TEAMS_SINCE: &str = "teams_since";
 pub const MY_NAME: &str = "my_name";
 /// Set once the introduction was seen.
 pub const WELCOMED: &str = "welcomed";
@@ -42,8 +47,10 @@ pub struct Live {
     /// Bytes loaded while a download runs.
     pub downloading: Option<u64>,
     pub model_error: Option<String>,
-    pub connecting: bool,
+    /// The source whose login is open in the browser.
+    pub connecting: Option<&'static str>,
     pub outlook_error: Option<String>,
+    pub teams_error: Option<String>,
     pub mail_error: Option<String>,
     pub busy: bool,
     pub error: Option<String>,
@@ -56,7 +63,10 @@ pub struct Core {
     pub models: PathBuf,
     pub server: PathBuf,
     pub pidfile: PathBuf,
-    pub outlook: tokio::sync::Mutex<Option<Outlook>>,
+    pub outlook: tokio::sync::Mutex<Option<Graph>>,
+    pub teams: tokio::sync::Mutex<Option<Graph>>,
+    /// Ends a login the user gave up on.
+    pub cancel: Notify,
     pub mail: AppleMail,
     pub wake: Notify,
     live: Mutex<Live>,
@@ -71,6 +81,8 @@ impl Core {
             server,
             pidfile: data.join("llama.pid"),
             outlook: Default::default(),
+            teams: Default::default(),
+            cancel: Notify::new(),
             mail: Default::default(),
             wake: Notify::new(),
             live: Default::default(),
@@ -94,14 +106,24 @@ impl Core {
 
     pub async fn run(&self) {
         kill_leftover(&self.pidfile);
-        if let Err(e) = self.restore_login().await {
+        if let Err(e) = self
+            .restore(ACCOUNT, "outlook", &outlook::ACCESS, &self.outlook)
+            .await
+        {
             self.update(|l| l.outlook_error = Some(e.to_string()));
+        }
+        if let Err(e) = self
+            .restore(TEAMS, teams::SOURCE, &teams::ACCESS, &self.teams)
+            .await
+        {
+            self.update(|l| l.teams_error = Some(e.to_string()));
         }
         loop {
             self.update(|l| l.busy = true);
-            // Both run, whatever happens to the other.
+            // All run, whatever happens to the others.
             let outlook = self.fetch_outlook().await;
-            let fetched = outlook.and(self.fetch_mail().await);
+            let mail = self.fetch_mail().await;
+            let fetched = outlook.and(mail).and(self.fetch_teams().await);
             let read = self.read_pending().await;
             let old = chrono::Utc::now().timestamp() - KEEP_TEXT_DAYS * 86_400;
             let result = fetched
@@ -128,26 +150,32 @@ impl Core {
         }
     }
 
-    async fn restore_login(&self) -> Result<()> {
+    async fn restore(
+        &self,
+        account: &str,
+        source: &str,
+        access: &'static Access,
+        slot: &tokio::sync::Mutex<Option<Graph>>,
+    ) -> Result<()> {
         // Ask the keychain only if there is an account, otherwise macOS may prompt for nothing.
-        let (Some(id), Some(_)) = (self.db.get(CLIENT_ID)?, self.db.get(ACCOUNT)?) else {
+        let (Some(id), Some(_)) = (self.db.get(CLIENT_ID)?, self.db.get(account)?) else {
             return Ok(());
         };
-        let token = keychain::load()?.ok_or(Error::SignedOut)?;
-        *self.outlook.lock().await = Some(Outlook::new(&id, &token)?);
+        let token = keychain::load(source)?.ok_or(Error::SignedOut)?;
+        *slot.lock().await = Some(Graph::new(access, &id, &token)?);
         Ok(())
     }
 
     async fn fetch_outlook(&self) -> Result<()> {
         let mut slot = self.outlook.lock().await;
-        let Some(outlook) = slot.as_mut() else {
+        let Some(graph) = slot.as_mut() else {
             return Ok(());
         };
         loop {
-            let before = outlook.refresh_token().to_string();
-            let batch = outlook.sync(self.db.get(CURSOR)?.as_deref()).await;
-            if outlook.refresh_token() != before {
-                keychain::save(outlook.refresh_token())?;
+            let before = graph.refresh_token().to_string();
+            let batch = outlook::sync(graph, self.db.get(CURSOR)?.as_deref()).await;
+            if graph.refresh_token() != before {
+                keychain::save("outlook", graph.refresh_token())?;
             }
             let batch = match batch {
                 Err(Error::SignedOut) => {
@@ -162,6 +190,50 @@ impl Core {
                 return Ok(());
             }
         }
+    }
+
+    async fn fetch_teams(&self) -> Result<()> {
+        let mut slot = self.teams.lock().await;
+        let Some(graph) = slot.as_mut() else {
+            return Ok(());
+        };
+        let before = graph.refresh_token().to_string();
+        let result = self.new_chats(graph).await;
+        if graph.refresh_token() != before {
+            keychain::save(teams::SOURCE, graph.refresh_token())?;
+        }
+        if matches!(result, Err(Error::SignedOut)) {
+            *slot = None;
+        }
+        let error = match &result {
+            Err(e) if matches!(e, Error::SignedOut) || teams::is_denied(e) => Some(e.to_string()),
+            _ => None,
+        };
+        self.update(|l| l.teams_error = error);
+        result
+    }
+
+    async fn new_chats(&self, graph: &mut Graph) -> Result<()> {
+        let since = self.db.get(TEAMS_SINCE)?.and_then(|s| s.parse().ok());
+        let since: i64 = since.unwrap_or(chrono::Utc::now().timestamp() - MAIL_WINDOW_SECS);
+        let me = self.db.get(TEAMS_ME)?.unwrap_or_default();
+        let cursor = since.to_string();
+        self.db.set(TEAMS_SINCE, Some(&cursor))?;
+        for chat in teams::changed(graph, since, |id| self.db.knows(id)).await? {
+            let last = self.db.last_in_thread(teams::SOURCE, &chat.id)?;
+            let last = last.as_ref().map(|(id, at)| (id.as_str(), *at));
+            let messages = teams::read(graph, &chat, &me, since, last).await?;
+            self.db.store(
+                TEAMS_SINCE,
+                &Batch {
+                    messages,
+                    cursor: cursor.clone(),
+                    more: true,
+                },
+            )?;
+            self.changed();
+        }
+        Ok(())
     }
 
     async fn fetch_mail(&self) -> Result<()> {
@@ -352,6 +424,7 @@ mod tests {
             author: "Jana Keller".into(),
             subject: String::new(),
             body: body.into(),
+            context: String::new(),
             url: format!("message://%3C{id}%3E"),
             sent_at,
             bulk: false,
