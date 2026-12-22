@@ -76,3 +76,7 @@ Alles in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/rea
 - `src-tauri/src/extract.rs`: Prompt, Schema und Prüfung der Modellantwort
 - `src-tauri/src/same.rs`: erkennt dieselbe Aufgabe in anderen Worten
 - `src/`: Oberfläche, ohne Zugriff auf Netz oder Tokens
+
+## Lizenz
+
+[MIT](LICENSE). Andere Lizenzen gelten für mitgelieferte oder nachgeladene Teile: llama.cpp (MIT), Schrift Inter (OFL 1.1), Modell Qwen3.5-4B (Apache 2.0, wird beim ersten Start geladen).
