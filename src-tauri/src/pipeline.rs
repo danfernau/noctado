@@ -1,0 +1,393 @@
+//! The background loop: fetch mail, let the model read it, tidy up, sleep.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use serde::Serialize;
+use tokio::sync::Notify;
+
+use crate::connectors::apple_mail::AppleMail;
+use crate::connectors::outlook::Outlook;
+use crate::connectors::{Batch, Message};
+use crate::db::{Db, TYPED, VOICE};
+use crate::error::{Error, Result};
+use crate::extract::Found;
+use crate::llm::Llm;
+use crate::model::{QWEN_4B, installed};
+use crate::same::{self, Entry};
+use crate::{extract, keychain};
+
+const EVERY: Duration = Duration::from_secs(120);
+const KEEP_TEXT_DAYS: i64 = 30;
+/// The first check looks this far back. Later ones overlap by as much, for mail that
+/// Mail itself received late; known messages are skipped.
+const MAIL_WINDOW_SECS: i64 = 86_400;
+const MAIL_BATCH: usize = 10;
+
+pub const CURSOR: &str = "outlook_cursor";
+pub const CLIENT_ID: &str = "outlook_client_id";
+pub const ACCOUNT: &str = "outlook_account";
+/// Set while Apple Mail is connected.
+pub const MAIL: &str = "mail";
+/// Unix seconds of the last complete look into Apple Mail.
+pub const MAIL_CURSOR: &str = "mail_cursor";
+pub const MY_NAME: &str = "my_name";
+/// Set once the introduction was seen.
+pub const WELCOMED: &str = "welcomed";
+
+/// What the UI shows besides to-dos. Lost on restart, on purpose.
+#[derive(Default, Clone, Serialize)]
+pub struct Live {
+    /// Bytes loaded while a download runs.
+    pub downloading: Option<u64>,
+    pub model_error: Option<String>,
+    pub connecting: bool,
+    pub outlook_error: Option<String>,
+    pub mail_error: Option<String>,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// Unix seconds of the last complete check.
+    pub checked_at: Option<i64>,
+}
+
+pub struct Core {
+    pub db: Db,
+    pub models: PathBuf,
+    pub server: PathBuf,
+    pub pidfile: PathBuf,
+    pub outlook: tokio::sync::Mutex<Option<Outlook>>,
+    pub mail: AppleMail,
+    pub wake: Notify,
+    live: Mutex<Live>,
+    changed: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Core {
+    pub fn new(data: &Path, server: PathBuf, changed: Box<dyn Fn() + Send + Sync>) -> Result<Self> {
+        Ok(Self {
+            db: Db::open(&data.join("nox.db"))?,
+            models: data.join("models"),
+            server,
+            pidfile: data.join("llama.pid"),
+            outlook: Default::default(),
+            mail: Default::default(),
+            wake: Notify::new(),
+            live: Default::default(),
+            changed,
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Live> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn live(&self) -> Live {
+        self.lock().clone()
+    }
+    pub fn update(&self, f: impl FnOnce(&mut Live)) {
+        f(&mut self.lock());
+        self.changed();
+    }
+    pub fn changed(&self) {
+        (self.changed)();
+    }
+
+    pub async fn run(&self) {
+        kill_leftover(&self.pidfile);
+        if let Err(e) = self.restore_login().await {
+            self.update(|l| l.outlook_error = Some(e.to_string()));
+        }
+        loop {
+            self.update(|l| l.busy = true);
+            // Both run, whatever happens to the other.
+            let outlook = self.fetch_outlook().await;
+            let fetched = outlook.and(self.fetch_mail().await);
+            let read = self.read_pending().await;
+            let old = chrono::Utc::now().timestamp() - KEEP_TEXT_DAYS * 86_400;
+            let result = fetched
+                .and(read)
+                .and(self.db.forget_before(old).map(|_| ()));
+            let wait = match &result {
+                Err(Error::Throttled(s)) => Duration::from_secs(*s),
+                _ => EVERY,
+            };
+            self.update(|l| {
+                l.busy = false;
+                match result {
+                    Ok(()) => {
+                        l.error = None;
+                        l.checked_at = Some(chrono::Utc::now().timestamp());
+                    }
+                    Err(e) => l.error = Some(e.to_string()),
+                }
+            });
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = self.wake.notified() => {}
+            }
+        }
+    }
+
+    async fn restore_login(&self) -> Result<()> {
+        // Ask the keychain only if there is an account, otherwise macOS may prompt for nothing.
+        let (Some(id), Some(_)) = (self.db.get(CLIENT_ID)?, self.db.get(ACCOUNT)?) else {
+            return Ok(());
+        };
+        let token = keychain::load()?.ok_or(Error::SignedOut)?;
+        *self.outlook.lock().await = Some(Outlook::new(&id, &token)?);
+        Ok(())
+    }
+
+    async fn fetch_outlook(&self) -> Result<()> {
+        let mut slot = self.outlook.lock().await;
+        let Some(outlook) = slot.as_mut() else {
+            return Ok(());
+        };
+        loop {
+            let before = outlook.refresh_token().to_string();
+            let batch = outlook.sync(self.db.get(CURSOR)?.as_deref()).await;
+            if outlook.refresh_token() != before {
+                keychain::save(outlook.refresh_token())?;
+            }
+            let batch = match batch {
+                Err(Error::SignedOut) => {
+                    *slot = None;
+                    self.update(|l| l.outlook_error = Some(Error::SignedOut.to_string()));
+                    return Err(Error::SignedOut);
+                }
+                other => other?,
+            };
+            self.db.store(CURSOR, &batch)?;
+            if !batch.more {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn fetch_mail(&self) -> Result<()> {
+        if self.db.get(MAIL)?.is_none() {
+            return Ok(());
+        }
+        let result = self.new_mail().await;
+        let error = match &result {
+            Err(e @ Error::MailNotAllowed) => Some(e.to_string()),
+            _ => None,
+        };
+        self.update(|l| l.mail_error = error);
+        result
+    }
+
+    async fn new_mail(&self) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        let last = self.db.get(MAIL_CURSOR)?.and_then(|c| c.parse().ok());
+        let last: i64 = last.unwrap_or(now);
+        let mut new = Vec::new();
+        for r in self.mail.list(last - MAIL_WINDOW_SECS).await? {
+            if !self.db.knows(&r.external_id())? {
+                new.push(r);
+            }
+        }
+        let mut rest = &new[..];
+        while !rest.is_empty() {
+            let part = &rest[..rest.len().min(MAIL_BATCH)];
+            let (done, messages) = self.mail.read(part, now).await?;
+            // Disconnected while reading: keep nothing more.
+            if self.db.get(MAIL)?.is_none() {
+                return Ok(());
+            }
+            let cursor = last.to_string();
+            self.db.store(
+                MAIL_CURSOR,
+                &Batch {
+                    messages,
+                    cursor,
+                    more: true,
+                },
+            )?;
+            self.changed();
+            rest = &rest[done..];
+        }
+        self.db.set(MAIL_CURSOR, Some(&now.to_string()))
+    }
+
+    /// The model is loaded only while there is mail to read, then its memory is freed.
+    async fn read_pending(&self) -> Result<()> {
+        let Some(model) = installed(&self.models, &QWEN_4B) else {
+            return Ok(());
+        };
+        if self.db.count_pending()? == 0 {
+            return Ok(());
+        }
+        let remember = |pid: u32| {
+            let _ = std::fs::write(&self.pidfile, pid.to_string());
+        };
+        let result = match Llm::start(&self.server, &model, 1, remember).await {
+            Ok(mut llm) => {
+                let result = self.read_all(&mut llm).await;
+                llm.stop().await;
+                result
+            }
+            Err(e) => Err(e),
+        };
+        let _ = std::fs::remove_file(&self.pidfile);
+        result
+    }
+
+    async fn read_all(&self, llm: &mut Llm) -> Result<()> {
+        let me = self
+            .db
+            .get(MY_NAME)?
+            .unwrap_or_else(|| "the recipient".into());
+        while let Some((id, message)) = self.db.next_pending()? {
+            let result = if [TYPED, VOICE].contains(&message.source.as_str()) {
+                self.read_own(llm, id, &message).await
+            } else {
+                self.read_message(llm, id, &message, &me).await
+            };
+            match result {
+                Ok(()) => {}
+                // A full disk is not the message's fault.
+                Err(e @ Error::Db(_)) => return Err(e),
+                Err(_) => {
+                    self.db.failed(id)?;
+                    if !llm.alive() {
+                        return Err(Error::other(
+                            "Modell ist abgestürzt, nächster Versuch gleich.",
+                        ));
+                    }
+                }
+            }
+            self.changed();
+        }
+        Ok(())
+    }
+}
+
+impl Core {
+    async fn read_message(&self, llm: &Llm, id: i64, m: &Message, me: &str) -> Result<()> {
+        let known = self.db.thread_todos(m)?;
+        let (system, user) = extract::prompt(m, me, &known);
+        let raw = llm
+            .complete(&system, &user, &extract::schema(&known))
+            .await?;
+        let mut found = extract::check(&raw, m, &known)?;
+        self.find_same(llm, id, m, &mut found).await?;
+        self.db.finish(id, &found)
+    }
+
+    async fn read_own(&self, llm: &Llm, id: i64, m: &Message) -> Result<()> {
+        let (system, user) = extract::own_prompt(m);
+        let raw = llm.complete(&system, &user, &extract::own_schema()).await?;
+        let mut found = extract::own_check(&raw, m)?;
+        self.find_same(llm, id, m, &mut found).await?;
+        self.db.refine(id, m.source == VOICE, &found)
+    }
+
+    /// Marks what is already on the list, whatever source it came from.
+    async fn find_same(&self, llm: &Llm, id: i64, m: &Message, found: &mut [Found]) -> Result<()> {
+        let mut list = self.db.entries(id)?;
+        for f in found.iter_mut().filter(|f| f.existing_id.is_none()) {
+            let new = Entry {
+                id: 0,
+                title: f.title.clone(),
+                due: f.due.clone(),
+                quote: f.quote.clone(),
+                author: m.author.clone(),
+                subject: m.subject.clone(),
+            };
+            let near = same::candidates(&new, &list);
+            if near.is_empty() {
+                continue;
+            }
+            let (system, user) = same::prompt(&new, &near);
+            // No answer means a possible duplicate, never a lost to-do.
+            let raw = llm.complete(&system, &user, &same::schema(&near)).await;
+            f.same_as = raw.ok().and_then(|raw| same::check(&raw, &new, &near));
+            // Two tasks of one message are different ones.
+            list.retain(|e| Some(e.id) != f.same_as);
+        }
+        Ok(())
+    }
+}
+
+/// Stops a model process this app started and lost, e.g. after a crash.
+/// A recycled pid belongs to some other program, so check the name first.
+pub fn kill_leftover(pidfile: &Path) {
+    let Ok(pid) = std::fs::read_to_string(pidfile) else {
+        return;
+    };
+    let name = std::process::Command::new("/bin/ps")
+        .args(["-o", "comm=", "-p", &pid])
+        .output();
+    if name.is_ok_and(|o| {
+        String::from_utf8_lossy(&o.stdout)
+            .trim()
+            .ends_with("llama-server")
+    }) {
+        let _ = std::process::Command::new("/bin/kill").arg(&pid).status();
+    }
+    let _ = std::fs::remove_file(pidfile);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One task three times: by mail, as a reminder, as the user's own note.
+    /// NOX_DATA_DIR=<folder with models/> cargo test --lib real_model -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore = "needs the model"]
+    async fn real_model_merges_the_same_task() {
+        let source = PathBuf::from(std::env::var("NOX_DATA_DIR").unwrap());
+        let data = std::env::temp_dir().join(format!("nox-same-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&data).unwrap();
+        let server = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/llama/llama-server");
+        let mut core = Core::new(&data, server, Box::new(|| {})).unwrap();
+        core.models = source.join("models");
+        let now = chrono::Utc::now().timestamp();
+        let mail = |id: &str, body: &str, sent_at| Message {
+            source: "mail".into(),
+            external_id: id.into(),
+            thread_id: id.into(),
+            author: "Jana Keller".into(),
+            subject: String::new(),
+            body: body.into(),
+            url: format!("message://%3C{id}%3E"),
+            sent_at,
+            bulk: false,
+        };
+        let messages = vec![
+            mail("1", "Hi, kannst du mir das Angebot schicken?", now - 9),
+            mail(
+                "2",
+                "Kannst du mir bitte die Teilnehmerliste schicken?",
+                now - 8,
+            ),
+            mail(
+                "3",
+                "Kurze Erinnerung: Bitte schick mir noch das Angebot.",
+                now - 7,
+            ),
+        ];
+        let batch = |messages| Batch {
+            messages,
+            cursor: String::new(),
+            more: false,
+        };
+        core.db.store("c", &batch(messages)).unwrap();
+        core.read_pending().await.unwrap();
+        core.db
+            .add("Jana das Angebot schicken", TYPED, now)
+            .unwrap();
+        core.db.add("Jana anrufen", TYPED, now).unwrap();
+        core.read_pending().await.unwrap();
+        let todos = core.db.todos().unwrap();
+        for t in &todos {
+            println!("{} [{}] +{}", t.title, t.status, t.also.len());
+        }
+        std::fs::remove_dir_all(&data).unwrap();
+        assert_eq!(todos.len(), 3);
+        let offer = todos.iter().find(|t| t.title.contains("Angebot")).unwrap();
+        assert_eq!((offer.status.as_str(), offer.also.len()), ("open", 2));
+    }
+}

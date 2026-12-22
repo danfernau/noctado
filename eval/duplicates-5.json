@@ -1,0 +1,31 @@
+{
+  "list": [
+    {"id": 81, "title": "Friseurtermin ausmachen", "author": "", "subject": "", "quote": "Friseurtermin ausmachen"},
+    {"id": 82, "title": "Einkaufsliste schreiben", "author": "", "subject": "", "quote": "Einkaufsliste schreiben"},
+    {"id": 83, "title": "Präsentation für Messe Hannover erstellen", "author": "Kira Lohmann", "subject": "Messe Hannover", "quote": "Erstellst du die Präsentation für die Messe?"},
+    {"id": 84, "title": "Rückmeldung zum Mietvertrag geben", "author": "Hausverwaltung", "subject": "Mietvertrag Büro", "quote": "Wir bitten um Rückmeldung zum Mietvertrag."},
+    {"id": 85, "title": "Schlüssel für Amir nachmachen lassen", "author": "Kira Lohmann", "subject": "", "quote": "Kannst du für Amir einen Schlüssel nachmachen lassen?"},
+    {"id": 86, "title": "Fix login bug on staging", "author": "Dan Wu", "subject": "Login", "quote": "Login is broken on staging, can you fix it?"},
+    {"id": 87, "title": "Versicherung fürs Auto kündigen", "author": "", "subject": "", "quote": "Versicherung fürs Auto kündigen"},
+    {"id": 88, "title": "Teambesprechung am Dienstag absagen", "author": "Rolf Engel", "subject": "Team", "quote": "Sagst du bitte die Teambesprechung am Dienstag ab?"}
+  ],
+  "cases": [
+    {"same": 81, "new": {"title": "Beim Friseur Termin machen", "quote": "Beim Friseur Termin machen"}},
+    {"same": 83, "new": {"title": "Messe-Präsentation bauen", "quote": "Messe-Präsentation bauen"}},
+    {"same": 84, "new": {"title": "Hausverwaltung wegen Mietvertrag antworten", "quote": "Hausverwaltung wegen Mietvertrag antworten"}},
+    {"same": 85, "new": {"title": "Schlüssel für Amir organisieren", "author": "Amir Saleh", "subject": "Schlüssel", "quote": "Ich habe noch keinen Büroschlüssel, organisierst du mir einen?"}},
+    {"same": 86, "new": {"title": "Login-Fehler auf Staging beheben", "author": "Rolf Engel", "subject": "", "quote": "Auf Staging geht der Login nicht, behebst du das bitte?"}},
+    {"same": 87, "new": {"title": "Autoversicherung kündigen", "due": "2026-12-23", "quote": "Autoversicherung morgen kündigen"}},
+    {"same": 88, "new": {"title": "Teammeeting Dienstag canceln", "quote": "Teammeeting Dienstag canceln"}},
+
+    {"same": null, "new": {"title": "Werkstatttermin ausmachen", "quote": "Werkstatttermin ausmachen"}},
+    {"same": null, "new": {"title": "Gästeliste schreiben", "quote": "Gästeliste schreiben"}},
+    {"same": null, "new": {"title": "Präsentation für Messe Köln erstellen", "author": "Kira Lohmann", "subject": "Messe Köln", "quote": "Für Köln brauchen wir auch eine Präsentation, machst du sie?"}},
+    {"same": null, "new": {"title": "Rückmeldung zum Leasingvertrag geben", "author": "Autohaus", "subject": "Leasing", "quote": "Wir bitten um Rückmeldung zum Leasingvertrag."}},
+    {"same": null, "new": {"title": "Schlüssel für Nora nachmachen lassen", "author": "Kira Lohmann", "subject": "", "quote": "Nora braucht auch einen Schlüssel, machst du das?"}},
+    {"same": null, "new": {"title": "Fix signup bug on staging", "author": "Dan Wu", "subject": "Signup", "quote": "Signup is broken on staging too, can you fix it?"}},
+    {"same": null, "new": {"title": "Versicherung fürs Haus kündigen", "quote": "Versicherung fürs Haus kündigen"}},
+    {"same": null, "new": {"title": "Teambesprechung am Dienstag vorbereiten", "author": "Rolf Engel", "subject": "Team", "quote": "Bereitest du die Teambesprechung am Dienstag vor?"}},
+    {"same": null, "new": {"title": "Kundentermin am Dienstag absagen", "author": "Rolf Engel", "subject": "Kunde", "quote": "Sagst du bitte den Kundentermin am Dienstag ab?"}}
+  ]
+}

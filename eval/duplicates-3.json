@@ -1,0 +1,45 @@
+{
+  "list": [
+    {"id": 41, "title": "Heizung reparieren lassen", "author": "", "subject": "", "quote": "Heizung reparieren lassen"},
+    {"id": 42, "title": "Protokoll vom Jour fixe verschicken", "author": "Eva Stein", "subject": "Jour fixe", "quote": "Verschickst du bitte das Protokoll?"},
+    {"id": 43, "title": "Lizenz für Figma verlängern", "due": "2026-12-31", "author": "Jonas Pohl", "subject": "Figma", "quote": "Unsere Figma-Lizenz läuft zum Jahresende aus, verlängerst du sie?"},
+    {"id": 44, "title": "Bewerbung von Aylin Demir lesen", "author": "HR", "subject": "Bewerbung Demir", "quote": "Lies dir bitte die Bewerbung von Aylin Demir durch."},
+    {"id": 45, "title": "Reply to Marcus about pricing", "author": "Marcus Lee", "subject": "Pricing", "quote": "What would 50 seats cost us?"},
+    {"id": 46, "title": "Datenschutzerklärung aktualisieren", "author": "Rechtsabteilung", "subject": "DSGVO", "quote": "Bitte aktualisiert die Datenschutzerklärung auf der Website."},
+    {"id": 47, "title": "Paket bei der Post abholen", "author": "", "subject": "", "quote": "Paket bei der Post abholen"},
+    {"id": 48, "title": "Urlaubsantrag von Finn genehmigen", "author": "Finn Beyer", "subject": "Urlaub Februar", "quote": "Kannst du meinen Urlaubsantrag genehmigen?"},
+    {"id": 49, "title": "Demo für Hansen GmbH vorbereiten", "due": "2027-01-05", "author": "Vertrieb", "subject": "Demo Hansen", "quote": "Bereitest du die Demo für Hansen am 5. Januar vor?"},
+    {"id": 50, "title": "Testbericht an Kunden senden", "author": "Olga Petrova", "subject": "Testbericht", "quote": "Der Kunde wartet auf den Testbericht, schickst du ihn raus?"},
+    {"id": 51, "title": "Kinderarzt Termin vereinbaren", "author": "", "subject": "", "quote": "Kinderarzt Termin vereinbaren"},
+    {"id": 52, "title": "Budget 2027 an Finance melden", "due": "2027-01-15", "author": "Finance", "subject": "Budget 2027", "quote": "Meldet uns euer Budget für 2027 bis 15. Januar."}
+  ],
+  "cases": [
+    {"same": 41, "new": {"title": "Handwerker wegen kaputter Heizung holen", "quote": "Handwerker wegen kaputter Heizung holen"}},
+    {"same": 42, "new": {"title": "Jour-fixe-Protokoll rumschicken", "quote": "Jour-fixe-Protokoll rumschicken"}},
+    {"same": 43, "new": {"title": "Figma-Abo erneuern", "quote": "Figma-Abo erneuern"}},
+    {"same": 44, "new": {"title": "Aylin Demirs Bewerbung anschauen", "due": "2026-12-23", "quote": "morgen Aylin Demirs Bewerbung anschauen"}},
+    {"same": 45, "new": {"title": "Marcus Preis für 50 Plätze nennen", "quote": "Marcus Preis für 50 Plätze nennen"}},
+    {"same": 46, "new": {"title": "Datenschutzerklärung auf Website überarbeiten", "author": "Eva Stein", "subject": "Website", "quote": "Die Rechtsabteilung sagt, die Datenschutzerklärung muss überarbeitet werden, machst du das?"}},
+    {"same": 47, "new": {"title": "Zur Post, Paket holen", "due": "2026-12-23", "quote": "morgen zur Post, Paket holen"}},
+    {"same": 48, "new": {"title": "Finns Urlaub freigeben", "quote": "Finns Urlaub freigeben"}},
+    {"same": 49, "new": {"title": "Hansen Demo fertig machen", "quote": "Hansen Demo fertig machen"}},
+    {"same": 50, "new": {"title": "Testbericht verschicken", "author": "Olga Petrova", "subject": "", "quote": "Ist der Testbericht schon beim Kunden? Bitte heute noch."}},
+    {"same": 51, "new": {"title": "Beim Kinderarzt einen Termin machen", "quote": "Ich muss noch beim Kinderarzt einen Termin machen"}},
+    {"same": 52, "new": {"title": "Finance unser Budget für 2027 durchgeben", "quote": "Finance unser Budget für 2027 durchgeben"}},
+
+    {"same": null, "new": {"title": "Heizungsrechnung bezahlen", "quote": "Heizungsrechnung bezahlen"}},
+    {"same": null, "new": {"title": "Protokoll vom Kundentermin verschicken", "author": "Eva Stein", "subject": "Kundentermin", "quote": "Verschickst du bitte auch hier das Protokoll?"}},
+    {"same": null, "new": {"title": "Lizenz für Slack verlängern", "author": "Jonas Pohl", "subject": "Slack", "quote": "Die Slack-Lizenz läuft auch aus, verlängerst du sie?"}},
+    {"same": null, "new": {"title": "Figma-Lizenz für Eva kaufen", "author": "Jonas Pohl", "subject": "Figma", "quote": "Eva braucht auch eine Figma-Lizenz, kaufst du eine dazu?"}},
+    {"same": null, "new": {"title": "Aylin Demir zum Gespräch einladen", "author": "HR", "subject": "Bewerbung Demir", "quote": "Lädst du sie bitte zum Gespräch ein?"}},
+    {"same": null, "new": {"title": "Bewerbung von Can Yilmaz lesen", "author": "HR", "subject": "Bewerbung Yilmaz", "quote": "Lies dir bitte die Bewerbung von Can Yilmaz durch."}},
+    {"same": null, "new": {"title": "Send Marcus the contract", "author": "Marcus Lee", "subject": "Contract", "quote": "Can you send over the contract?"}},
+    {"same": null, "new": {"title": "Impressum aktualisieren", "author": "Rechtsabteilung", "subject": "Impressum", "quote": "Bitte aktualisiert auch das Impressum."}},
+    {"same": null, "new": {"title": "Paket zur Post bringen", "quote": "Paket zur Post bringen"}},
+    {"same": null, "new": {"title": "Urlaubsantrag von Mia genehmigen", "author": "Mia Roth", "subject": "Urlaub Februar", "quote": "Kannst du meinen Urlaubsantrag genehmigen?"}},
+    {"same": null, "new": {"title": "Angebot für Hansen GmbH schreiben", "author": "Vertrieb", "subject": "Hansen", "quote": "Schreibst du das Angebot für Hansen?"}},
+    {"same": null, "new": {"title": "Testbericht schreiben", "author": "Olga Petrova", "subject": "Release 4", "quote": "Für Release 4 brauchen wir noch einen Testbericht von dir."}},
+    {"same": null, "new": {"title": "Zahnarzt Termin vereinbaren", "quote": "Zahnarzt Termin vereinbaren"}},
+    {"same": null, "new": {"title": "Budget 2027 mit Team besprechen", "quote": "Budget 2027 mit Team besprechen"}}
+  ]
+}

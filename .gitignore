@@ -1,0 +1,11 @@
+node_modules
+dist
+target
+src-tauri/gen
+src-tauri/binaries
+.DS_Store
+
+# echte Nachrichten nie committen
+eval/*
+!eval/synthetic.jsonl
+!eval/duplicates-*.json

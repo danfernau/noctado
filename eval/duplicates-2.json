@@ -1,0 +1,48 @@
+{
+  "list": [
+    {"id": 21, "title": "Kündigung von Frau Albers bestätigen", "due": "2027-01-08", "author": "Personalabteilung", "subject": "Kündigung Albers", "quote": "Bitte bestätige uns die Kündigung von Frau Albers schriftlich."},
+    {"id": 22, "title": "Zugriffsrechte für neuen Praktikanten einrichten", "due": null, "author": "Mehmet Kaya", "subject": "Praktikant ab Januar", "quote": "Richtest du ihm bitte die Zugriffsrechte ein?"},
+    {"id": 23, "title": "Review pull request 318", "due": null, "author": "Priya Nair", "subject": "PR 318", "quote": "Can you review my PR when you get a chance?"},
+    {"id": 24, "title": "Flug nach Lissabon buchen", "due": null, "author": "", "subject": "", "quote": "Flug nach Lissabon buchen"},
+    {"id": 25, "title": "Pressemitteilung freigeben", "due": "2026-12-23", "author": "Carla Mendes", "subject": "PM Produktstart", "quote": "Gibst du die Pressemitteilung zum Produktstart bis morgen frei?"},
+    {"id": 26, "title": "Kundenliste für Newsletter aktualisieren", "due": null, "author": "Carla Mendes", "subject": "Newsletter", "quote": "Aktualisier bitte noch die Kundenliste."},
+    {"id": 27, "title": "Geschenk für Oma besorgen", "due": null, "author": "", "subject": "", "quote": "Geschenk für Oma besorgen"},
+    {"id": 28, "title": "Herrn Weber zurückrufen", "due": null, "author": "Sekretariat", "subject": "Anruf", "quote": "Herr Weber von Alpina bittet um Rückruf."},
+    {"id": 29, "title": "Serverkosten Q4 prüfen", "due": null, "author": "Finance", "subject": "Cloud Q4", "quote": "Könntest du die Serverkosten für Q4 prüfen?"},
+    {"id": 30, "title": "Interview mit Kandidatin am Donnerstag vorbereiten", "due": "2026-12-24", "author": "HR", "subject": "Interview", "quote": "Bereite bitte das Interview am Donnerstag vor."},
+    {"id": 31, "title": "Winterreifen aufziehen lassen", "due": null, "author": "", "subject": "", "quote": "Winterreifen aufziehen lassen"},
+    {"id": 32, "title": "Send onboarding docs to Alpina", "due": null, "author": "Oliver Grant", "subject": "Alpina kickoff", "quote": "Please send them the onboarding docs."}
+  ],
+  "cases": [
+    {"same": 21, "new": {"title": "Kündigungsbestätigung Albers schicken", "quote": "Kündigungsbestätigung Albers schicken"}},
+    {"same": 22, "new": {"title": "Praktikant Zugänge anlegen", "due": "2026-12-28", "quote": "Zugänge für den Praktikanten bis Montag anlegen"}},
+    {"same": 23, "new": {"title": "PR von Priya reviewen", "quote": "PR von Priya reviewen"}},
+    {"same": 23, "new": {"title": "Look at PR 318", "author": "Priya Nair", "subject": "", "quote": "gentle ping on 318, could you take a look?"}},
+    {"same": 24, "new": {"title": "Lissabon Flug buchen", "due": "2026-12-23", "quote": "morgen Lissabon Flug buchen"}},
+    {"same": 25, "new": {"title": "Freigabe Pressemitteilung", "author": "Carla Mendes", "subject": "", "quote": "Mir fehlt noch deine Freigabe für die PM, kommt die heute?"}},
+    {"same": 26, "new": {"title": "Verteiler für den Newsletter aktualisieren", "quote": "Verteiler für den Newsletter aktualisieren"}},
+    {"same": 27, "new": {"title": "Omas Geschenk kaufen", "due": "2026-12-23", "quote": "Omas Geschenk morgen kaufen"}},
+    {"same": 28, "new": {"title": "Weber von Alpina anrufen", "quote": "Weber von Alpina anrufen"}},
+    {"same": 29, "new": {"title": "Cloud-Kosten viertes Quartal checken", "quote": "Cloud-Kosten viertes Quartal checken"}},
+    {"same": 30, "new": {"title": "Interview Donnerstag vorbereiten", "quote": "Interview Donnerstag vorbereiten"}},
+    {"same": 31, "new": {"title": "Termin für Reifenwechsel machen", "quote": "Termin für Reifenwechsel machen"}},
+    {"same": 32, "new": {"title": "Onboarding-Unterlagen an Alpina schicken", "quote": "Onboarding-Unterlagen an Alpina schicken"}},
+
+    {"same": null, "new": {"title": "Kündigung von Herrn Albrecht bestätigen", "author": "Personalabteilung", "subject": "Kündigung Albrecht", "quote": "Bitte bestätige uns die Kündigung von Herrn Albrecht."}},
+    {"same": null, "new": {"title": "Laptop für Praktikanten bestellen", "author": "Mehmet Kaya", "subject": "Praktikant ab Januar", "quote": "Bestellst du noch einen Laptop für ihn?"}},
+    {"same": null, "new": {"title": "Merge pull request 318", "author": "Priya Nair", "subject": "PR 318", "quote": "Could you merge it once CI is green?"}},
+    {"same": null, "new": {"title": "Review pull request 322", "author": "Priya Nair", "subject": "PR 322", "quote": "Can you review this one too?"}},
+    {"same": null, "new": {"title": "Hotel in Lissabon buchen", "quote": "Hotel in Lissabon buchen"}},
+    {"same": null, "new": {"title": "Flug nach Porto buchen", "quote": "Flug nach Porto buchen"}},
+    {"same": null, "new": {"title": "Pressemitteilung an die dpa schicken", "author": "Carla Mendes", "subject": "PM Produktstart", "quote": "Schickst du die PM dann an die dpa?"}},
+    {"same": null, "new": {"title": "Text für Newsletter schreiben", "author": "Carla Mendes", "subject": "Newsletter", "quote": "Schreibst du mir bitte noch den Text für den Newsletter?"}},
+    {"same": null, "new": {"title": "Geschenk für Papa besorgen", "quote": "Geschenk für Papa besorgen"}},
+    {"same": null, "new": {"title": "Oma anrufen", "quote": "Oma anrufen"}},
+    {"same": null, "new": {"title": "Frau Weber wegen Garten schreiben", "quote": "Frau Weber wegen Garten schreiben"}},
+    {"same": null, "new": {"title": "Serverkosten Q3 prüfen", "author": "Finance", "subject": "Cloud Q3", "quote": "Q3 fehlt uns auch noch, prüfst du die Kosten?"}},
+    {"same": null, "new": {"title": "Feedback zum Interview geben", "author": "HR", "subject": "Interview", "quote": "Gib uns nach dem Interview bitte kurz Feedback."}},
+    {"same": null, "new": {"title": "Auto in die Waschanlage bringen", "quote": "Auto in die Waschanlage bringen"}},
+    {"same": null, "new": {"title": "Vertrag an Alpina schicken", "author": "Oliver Grant", "subject": "Alpina kickoff", "quote": "Please also send them the contract."}},
+    {"same": null, "new": {"title": "Send onboarding docs to Nordlicht", "author": "Oliver Grant", "subject": "Nordlicht kickoff", "quote": "Please send them the onboarding docs."}}
+  ]
+}

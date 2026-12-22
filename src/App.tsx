@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { api, on, type View } from "./api";
+import { List } from "./List";
+import type { Mode } from "./NewTodo";
+import { Moon } from "./Moon";
+import { Setup } from "./Setup";
+import { Welcome } from "./Welcome";
+
+const GEAR = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z" />
+  </svg>
+);
+
+export function App() {
+  const [view, setView] = useState<View>();
+  const [error, setError] = useState<string>();
+  // Undecided: the setup shows until there is something to list.
+  const [setup, setSetup] = useState<boolean>();
+  const [adding, setAdding] = useState<Mode>();
+  // Undecided: shown once, then only when asked for.
+  const [intro, setIntro] = useState<boolean>();
+
+  /** Settings or list. An unfinished entry goes away, so nothing may keep listening. */
+  const show = useCallback((settings: boolean) => {
+    void api.speechCancel();
+    setAdding(undefined);
+    setSetup(settings);
+    setIntro(false);
+  }, []);
+  const load = useCallback(() => {
+    api.view().then(setView, (e) => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    load();
+    const offChanged = on("changed", load);
+    const offSetup = on("setup", () => show(true));
+    const offNew = on("new", () => {
+      setSetup(false);
+      setIntro(false);
+      setAdding("type");
+    });
+    return () => {
+      offNew();
+      offChanged();
+      offSetup();
+    };
+  }, [load, show]);
+
+  const ready = view?.model_ready && (view.apple_mail || view.account !== null);
+  const settings = setup ?? (!ready && view?.todos.length === 0);
+
+  const welcome = intro ?? view?.welcome;
+
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "," && e.metaKey) show(welcome || !settings);
+    else if (e.key === "Escape" && settings && !welcome) show(false);
+    else return;
+    e.preventDefault();
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  if (!view) return <div className="empty splash">{error ?? <Moon lit={0.3} size={48} pulse />}</div>;
+  if (welcome)
+    return (
+      <Welcome
+        view={view}
+        onDone={(settings) => {
+          void api.welcomed();
+          show(settings);
+        }}
+      />
+    );
+  const body = settings ? (
+    <Setup view={view} onDone={() => show(false)} onWelcome={() => setIntro(true)} />
+  ) : (
+    <List view={view} adding={adding} onAdd={setAdding} onSetup={() => show(true)} />
+  );
+  return (
+    <>
+      <div className="titlebar" data-tauri-drag-region>
+        <button aria-label="Einstellungen" aria-pressed={settings} title="Einstellungen ⌘," onClick={() => show(!settings)}>
+          {GEAR}
+        </button>
+      </div>
+      {body}
+    </>
+  );
+}

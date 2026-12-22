@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nox UI-Optionen</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Onest:wght@600&display=swap" />
+<style>
+:root {
+  --warm: #FDFBF7; --surface: #FFFFFF; --soft: #DEE7FB; --primary: #2476FF; --primary-strong: #0B57D0;
+  --ink: #0B1220; --slate: #526173; --muted: #667085; --line: #D9E2F2; --line-strong: #7E8FAB;
+  --select: color-mix(in srgb, var(--soft) 45%, var(--surface));
+  --sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --display: Onest, Inter, ui-sans-serif, system-ui, sans-serif;
+  --sp-bg: var(--warm); --sp-text: var(--ink); --sp-font-sans: var(--sans);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--warm); color: var(--ink); font: 400 16px/24px var(--sans); }
+main { max-width: 1040px; margin: 0 auto; padding: 64px 16px 96px; }
+h1, h2 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; }
+h1 { font-size: 36px; line-height: 42px; letter-spacing: -.02em; }
+h2 { font-size: 24px; line-height: 30px; letter-spacing: -.01em; }
+p { margin: 0; }
+.intro { max-width: 62ch; color: var(--slate); margin-top: 12px; }
+.intro strong, .notes strong { color: var(--ink); font-weight: 600; }
+.keys { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 24px; font-size: 14px; color: var(--slate); }
+kbd { font: 500 12px/18px var(--sans); color: var(--slate); background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-radius: 4px; padding: 0 5px; display: inline-block; min-width: 18px; text-align: center; }
+section { margin-top: 80px; }
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.lede { color: var(--slate); max-width: 62ch; margin-top: 4px; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; margin-top: 16px; font-size: 14px; line-height: 20px; color: var(--slate); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+.reset { font-size: 14px; color: var(--primary-strong); white-space: nowrap; }
+.reset:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Bühne */
+.stage { background: var(--soft); border-radius: 18px; margin-top: 24px; min-height: 500px; display: flex; flex-direction: column; overflow: hidden; }
+.app { background: var(--surface); box-shadow: 0 1px 2px rgba(11,18,32,.04), 0 8px 24px rgba(11,18,32,.06); border-radius: 12px; font-size: 14px; line-height: 20px; overflow: hidden; display: flex; flex-direction: column; }
+.app:focus { outline: none; }
+.app:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.menubar { background: color-mix(in srgb, var(--surface) 65%, transparent); height: 32px; display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 0 16px; font-size: 13px; font-weight: 500; }
+.nox { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; background: var(--soft); border-radius: 4px; padding: 0 8px; line-height: 22px; }
+.nox svg { display: block; }
+.pop { width: min(360px, calc(100% - 32px)); margin: 6px 16px 32px auto; }
+.window { width: min(780px, calc(100% - 32px)); margin: auto; height: 420px; }
+.single { width: min(520px, calc(100% - 32px)); margin: auto; height: 380px; }
+.lights { display: flex; gap: 8px; padding: 14px 16px 6px; }
+.lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+
+/* Zeilen */
+.group { padding: 12px 16px 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+ul { list-style: none; margin: 0; padding: 0 6px; }
+li { margin: 0; border-radius: 8px; padding: 7px 10px; cursor: default; }
+li[aria-current="true"] { background: var(--select); }
+.row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); position: relative; }
+.dot::before { content: ""; position: absolute; inset: -12px; }
+.dot.s { border-style: dashed; }
+.dot:hover { border-color: var(--primary); border-style: solid; background: var(--soft); }
+.title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.meta { color: var(--slate); font-size: 13px; white-space: nowrap; }
+.sub { margin-left: 26px; color: var(--slate); font-size: 13px; line-height: 18px; }
+.acts { display: flex; gap: 14px; margin: 6px 0 2px 26px; font-size: 13px; color: var(--slate); }
+.acts button:hover { color: var(--ink); }
+.quote { margin: 6px 0 2px 26px; color: var(--ink); }
+.foot { margin-top: auto; padding: 10px 16px 12px; font-size: 13px; line-height: 18px; color: var(--muted); display: flex; justify-content: space-between; gap: 12px; min-height: 40px; }
+kbd + kbd { margin-left: 2px; }
+.keys span, .acts button, .foot button, .ghost { display: inline-flex; align-items: center; gap: 6px; }
+.foot button { color: var(--primary-strong); }
+.empty { padding: 48px 24px; text-align: center; color: var(--slate); margin: auto; }
+.empty b { display: block; color: var(--ink); font-weight: 600; }
+
+/* B */
+.cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.cols > div:first-child { overflow: auto; }
+.peek { padding: 12px 24px 12px 16px; display: flex; flex-direction: column; }
+.peek .who { font-size: 13px; color: var(--slate); }
+.peek .q { margin-top: 10px; font-size: 16px; line-height: 24px; text-wrap: pretty; }
+.peek .acts, .one .acts { margin-left: 0; }
+.peek .acts { margin-top: 20px; flex-direction: column; gap: 8px; align-items: flex-start; }
+
+/* C */
+.one { flex: 1; padding: 20px 40px 8px; display: flex; flex-direction: column; justify-content: center; }
+.one h3 { font: 600 26px/32px var(--display); letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+.one .due { color: var(--slate); margin-top: 4px; }
+.one .q { margin-top: 24px; font-size: 16px; line-height: 24px; }
+.one .who { font-size: 13px; color: var(--slate); margin-top: 4px; }
+.two { display: flex; justify-content: space-between; align-items: center; padding: 0 40px 20px; }
+.btn { border-radius: 12px; padding: 8px 16px; font-weight: 500; background: var(--primary-strong); color: #fff; transition: background .15s; }
+.btn:hover { background: #003FCB; }
+.btn kbd { background: none; box-shadow: none; color: inherit; padding: 0 0 0 4px; }
+.ghost { color: var(--slate); padding: 8px 0; }
+.ghost:hover { color: var(--ink); }
+
+.same { max-width: 62ch; }
+.same ul { padding: 0; margin-top: 12px; color: var(--slate); }
+.same li { padding: 6px 0; }
+
+@media (max-width: 680px) {
+  main { padding-top: 40px; }
+  h1 { font-size: 30px; line-height: 36px; }
+  .notes { grid-template-columns: 1fr; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .cols > div:first-child { overflow: visible; }
+  .window { height: auto; margin: 16px auto; }
+  .peek { padding: 16px; }
+  .one { padding: 16px 24px 8px; } .two { padding: 0 24px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nox: drei Richtungen</h1>
+  <p class="intro">Alle drei sind bedienbar: reinklicken, dann Tastatur oder Maus. <strong>Empfehlung: A.</strong> Nox läuft im Hintergrund, also braucht es kein Fenster. B lohnt sich erst, wenn täglich viele Vorschläge kommen.</p>
+  <div class="keys">
+    <span><kbd>↑</kbd> <kbd>↓</kbd> wählen</span>
+    <span><kbd>↵</kbd> annehmen / erledigt</span>
+    <span><kbd>X</kbd> verwerfen</span>
+    <span><kbd>Leer</kbd> Quelle (nur A)</span>
+    <span><kbd>Z</kbd> rückgängig</span>
+  </div>
+
+  <section>
+    <div class="head"><h2>A. Menüleiste</h2><button class="reset" data-reset="a">Zurücksetzen</button></div>
+    <p class="lede">Kein Fenster. Eine Zahl oben, ein Klick, fertig.</p>
+    <div class="stage">
+      <div class="menubar">
+        <span class="nox"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7Z" fill="currentColor"/></svg><span id="count">3</span></span>
+        <span>Di 14:32</span>
+      </div>
+      <div class="app pop" id="a" tabindex="0" role="group" aria-label="Option A, Menüleiste"></div>
+    </div>
+    <div class="notes">
+      <p><strong>Stark:</strong> unterbricht nicht, immer einen Klick entfernt, am wenigsten zu bauen.</p>
+      <p><strong>Schwach:</strong> ab etwa zehn Einträgen wird es eng. Quelle muss man aufklappen.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>B. Eine Liste</h2><button class="reset" data-reset="b">Zurücksetzen</button></div>
+    <p class="lede">Ein Fenster ohne Seitenleiste. Links alles, rechts woher es kommt.</p>
+    <div class="stage"><div class="app window" id="b" tabindex="0" role="group" aria-label="Option B, eine Liste"></div></div>
+    <div class="notes">
+      <p><strong>Stark:</strong> Original steht immer daneben, trägt auch lange Listen.</p>
+      <p><strong>Schwach:</strong> noch ein Fenster, das offen sein will.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>C. Eins nach dem anderen</h2><button class="reset" data-reset="c">Zurücksetzen</button></div>
+    <p class="lede">Ein Vorschlag, eine Entscheidung. Die Liste kommt erst danach.</p>
+    <div class="stage"><div class="app single" id="c" tabindex="0" role="group" aria-label="Option C, eins nach dem anderen"></div></div>
+    <div class="notes">
+      <p><strong>Stark:</strong> am ruhigsten, ideal einmal morgens und einmal abends.</p>
+      <p><strong>Schwach:</strong> offene To-dos liegen hinter den Vorschlägen. Schnell mal nachsehen geht nicht.</p>
+    </div>
+  </section>
+
+  <section class="same">
+    <h2>In allen drei gleich</h2>
+    <ul>
+      <li>Gestrichelter Kreis: Vorschlag. Fester Kreis: angenommen.</li>
+      <li>Jeder Vorschlag zeigt den Satz, aus dem er stammt.</li>
+      <li>Keine Projekte, Tags, Prioritäten oder Filter.</li>
+      <li>Keine Push-Meldungen, nur die Zahl in der Menüleiste.</li>
+      <li>Quellen und Modell stellt man beim ersten Start ein, danach per Rechtsklick auf das Icon.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+const SEED = {
+  s: [
+    { id: 1, title: "Angebot an Jana schicken", due: "Mi", who: "Jana Keller", src: "Outlook", q: "Kannst du mir das Angebot bis Mittwoch schicken?" },
+    { id: 2, title: "Termin mit Tom verschieben", due: "", who: "Tom Brandt", src: "Teams", q: "Passt dir Montag 10 Uhr statt morgen?" },
+    { id: 3, title: "Luca für Staging freischalten", due: "Heute", who: "Mira Vogt", src: "Slack", q: "Kannst du Luca heute noch für Staging freischalten?" }
+  ],
+  t: [
+    { id: 4, title: "Vertrag gegenlesen", due: "Heute", who: "Nils Arendt", src: "Outlook", q: "Schau bitte bis heute Abend einmal über den Vertrag." },
+    { id: 5, title: "Folien fertig machen", due: "Mi", who: "Tom Brandt", src: "Teams", q: "Die Folien brauchen wir spätestens Mittwoch." },
+    { id: 6, title: "Feedback zum Onboarding geben", due: "", who: "Mira Vogt", src: "Slack", q: "Hast du Feedback zum neuen Onboarding?" }
+  ]
+};
+const DAY = { Heute: "Heute fällig", Mi: "Bis Mittwoch" };
+const apps = {};
+
+function mount(kind) {
+  const el = document.getElementById(kind);
+  let st, sel, open, hist, msg;
+  const all = () => [...st.s.map(i => ({ ...i, k: "s" })), ...st.t.map(i => ({ ...i, k: "t" }))];
+  const init = () => { st = structuredClone(SEED); sel = 0; open = false; hist = []; msg = ""; draw(); };
+
+  const dot = i => `<button class="dot ${i.k}" data-do="ok" data-id="${i.id}" tabindex="-1" aria-label="${i.k === "s" ? "Annehmen" : "Erledigt"}: ${i.title}"></button>`;
+  const acts = i => i.k === "s"
+    ? `<div class="acts"><button data-do="ok" data-id="${i.id}"><kbd>↵</kbd> Annehmen</button><button data-do="no" data-id="${i.id}"><kbd>X</kbd> Verwerfen</button></div>`
+    : `<div class="acts"><button data-do="ok" data-id="${i.id}"><kbd>↵</kbd> Erledigt</button></div>`;
+  const foot = () => `<div class="foot" aria-live="polite">${msg ? `<span>${msg}</span><button data-do="undo">Rückgängig <kbd>Z</kbd></button>` : `<span>Läuft lokal. Zuletzt geprüft vor 2 min</span>`}</div>`;
+  const empty = `<div class="empty"><b>Nichts offen.</b>Neue Vorschläge erscheinen hier von selbst.</div>`;
+
+  function rows(list) {
+    const items = all();
+    const group = (k, name) => {
+      const g = items.filter(i => i.k === k);
+      if (!g.length) return "";
+      return `<div class="group">${name}</div><ul>` + g.map(i => {
+        const on = items[sel]?.id === i.id;
+        const detail = kind !== "a" ? "" :
+          (i.k === "s" || (on && open) ? `<div class="sub">${i.who}, ${i.src}</div>` : "") +
+          (on && open ? `<div class="quote">„${i.q}“</div>` : "") + (on ? acts(i) : "");
+        return `<li data-id="${i.id}" aria-current="${on}"><div class="row">${dot(i)}<span class="title">${i.title}</span><span class="meta">${kind === "b" ? i.src + (i.due ? " · " : "") : ""}${i.due}</span></div>${detail}</li>`;
+      }).join("") + "</ul>";
+    };
+    return group("s", "Vorschläge") + group("t", "Offen");
+  }
+
+  function draw() {
+    const items = all();
+    sel = Math.max(0, Math.min(sel, items.length - 1));
+    const cur = items[sel];
+    const lights = `<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>`;
+    let h;
+    if (!items.length) h = (kind === "a" ? "" : lights) + empty + foot();
+    else if (kind === "a") h = rows() + foot();
+    else if (kind === "b") h = lights + `<div class="cols"><div>${rows()}</div><div class="peek"><div class="who">${cur.who}, ${cur.src}</div><div class="q">„${cur.q}“</div>${acts(cur)}</div></div>` + foot();
+    else if (st.s.length) {
+      const total = SEED.s.length, i = st.s[0];
+      h = lights + `<div class="one"><h3>${i.title}</h3><div class="due">${DAY[i.due] || "Kein Datum"}</div><div class="q">„${i.q}“</div><div class="who">${i.who}, ${i.src}</div></div>
+        <div class="two"><button class="ghost" data-do="no" data-id="${i.id}">Verwerfen <kbd>X</kbd></button><button class="btn" data-do="ok" data-id="${i.id}">Annehmen <kbd>↵</kbd></button></div>` +
+        (msg ? foot() : `<div class="foot"><span>${total - st.s.length + 1} von ${total}</span></div>`);
+    } else h = lights + rows() + foot();
+    el.innerHTML = h;
+    if (kind === "a") document.getElementById("count").textContent = st.s.length || "";
+  }
+
+  function act(what, id) {
+    if (what === "undo") {
+      const p = hist.pop();
+      if (p) { st = p.st; sel = p.sel; }
+      msg = ""; return draw();
+    }
+    const inS = st.s.findIndex(i => i.id === id), inT = st.t.findIndex(i => i.id === id);
+    if (what === "no" && inS < 0) return;
+    if (inS < 0 && inT < 0) return;
+    hist.push({ st: structuredClone(st), sel });
+    if (inS >= 0) {
+      const [i] = st.s.splice(inS, 1);
+      if (what === "ok") { st.t.unshift(i); msg = "Angenommen."; } else msg = "Verworfen.";
+    } else { st.t.splice(inT, 1); msg = "Erledigt."; }
+    open = false; draw();
+  }
+
+  el.addEventListener("click", e => {
+    const b = e.target.closest("[data-do]"), li = e.target.closest("li");
+    if (b) act(b.dataset.do, +b.dataset.id);
+    else if (li) {
+      const n = all().findIndex(i => i.id === +li.dataset.id);
+      open = n === sel ? !open : false; sel = n; draw();
+    }
+    el.focus({ preventScroll: true });
+  });
+  el.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest("button") && (e.key === "Enter" || e.key === " ")) return;
+    const cur = all()[kind === "c" && st.s.length ? 0 : sel], k = e.key.toLowerCase();
+    if (k === "arrowdown" || k === "j") { sel++; open = false; draw(); }
+    else if (k === "arrowup" || k === "k") { sel--; open = false; draw(); }
+    else if (k === "enter" && cur) act("ok", cur.id);
+    else if (k === "x" && cur) act("no", cur.id);
+    else if (k === "z") act("undo");
+    else if (k === " ") { if (kind === "a") { open = !open; draw(); } }
+    else return;
+    e.preventDefault();
+  });
+  apps[kind] = init; init();
+}
+["a", "b", "c"].forEach(mount);
+document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", () => apps[b.dataset.reset]()));
+</script>
+</body>
+</html>

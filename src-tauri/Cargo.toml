@@ -1,0 +1,40 @@
+[package]
+name = "nox"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "nox_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "nox"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+# preserve_order: the model writes fields in schema order, evidence before conclusion.
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+reqwest = { version = "0.13", features = ["json", "stream", "form", "query"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "process", "signal", "net", "io-util", "fs"] }
+futures-util = "0.3"
+thiserror = "2"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.9"
+url = "2"
+chrono = { version = "0.4", features = ["serde"] }
+mail-parser = "1.0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[profile.dev]
+debug = "line-tables-only"

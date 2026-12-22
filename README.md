@@ -1,0 +1,70 @@
+# Nox
+
+Mac-App, die im Hintergrund Mails liest und daraus To-dos vorschlägt. Das Sprachmodell läuft lokal, Inhalte verlassen den Mac nicht.
+
+## Entwickeln
+
+Braucht Rust, Node, pnpm, Xcode 26 oder neuer und einen Mac mit Apple Silicon.
+
+```sh
+pnpm install
+scripts/fetch-llama.sh        # llama.cpp, einmalig
+pnpm tauri dev                # NOX_DATA_DIR=/pfad trennt Testdaten ab
+pnpm tauri build --ci         # .dmg in src-tauri/target/release/bundle/dmg
+```
+
+**Update auf dem eigenen Mac:** `pnpm update-app` baut Nox, beendet die laufende App, ersetzt sie in „Programme“ und startet sie neu. Daten und Modell bleiben. Signiert mit dem eigenen „Apple Development“-Zertifikat, damit macOS Erlaubnisse behält. Gesperrte Zertifikate überspringt das Skript, sonst stuft macOS die App als Schadsoftware ein. Diese Version enthält die Apple-ID-Adresse, also nicht weitergeben.
+
+Das `.dmg` ist nur ad hoc signiert: läuft auf dem Mac, auf dem es gebaut wurde. Heruntergeladen blockt macOS es zunächst (Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen). Zum Verteilen braucht es ein „Developer ID“-Zertifikat und Notarisierung ([Anleitung](https://v2.tauri.app/distribute/sign/macos/)).
+
+Tests: `pnpm test` und `cargo test` in `src-tauri`.
+
+## Einführung
+
+Beim ersten Start erklären drei kurze Schritte (`src/Welcome.tsx`), was Nox tut, laden das Modell und verbinden Apple Mail. Danach zeigt ein zunehmender Mond (`src/Moon.tsx`) den echten Fortschritt von Download und erstem Lesen. Erneut ansehen: Einstellungen → „Einführung ansehen“.
+
+## Eigene To-dos
+
+`N` tippen, `S` sprechen, `↵` sichern, `Esc` verwerfen. Das To-do steht sofort in der Liste, das Modell ergänzt danach das Datum. Gesprochenes wird zusätzlich geglättet und bei mehreren Aufgaben getrennt, Getipptes bleibt wörtlich.
+
+Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tauri/speech/main.swift`, gebaut von `build.rs`). Auf älteren Systemen fehlt der Knopf. Audio wird nicht gespeichert. Test ohne Mikrofon: `src-tauri/binaries/speech/nox-speech file aufnahme.wav`.
+
+## Keine doppelten To-dos
+
+- Dieselbe Mail aus zwei Quellen (Apple Mail und Outlook) zählt einmal, erkannt an ihrer Message-ID.
+- Jedes neue To-do vergleicht das Modell mit der Liste (`src-tauri/src/same.rs`). Ist es dieselbe Aufgabe, hängt es rechts unter dem vorhandenen, „Als eigenes To-do“ trennt es wieder.
+- Im Zweifel bleibt es doppelt, damit nichts verloren geht. Zwei verschiedene Daten sind immer zwei To-dos. Erledigtes und Verworfenes wird nur im selben Mail-Verlauf verglichen.
+
+## Apple Mail
+
+Standardweg, ohne Registrierung: Nox fragt das laufende Mail-Programm per AppleScript nach den Posteingängen aller Konten, beim ersten Mal die letzten 24 Stunden. macOS fragt einmal um Erlaubnis, nach jedem neuen ad hoc signierten Build erneut. Ist Mail geschlossen, wartet Nox.
+
+`cargo test --lib real_mail -- --ignored --nocapture` prüft den Abruf am echten Postfach und gibt nur Zahlen aus.
+
+## Outlook ohne Apple Mail
+
+Einmal pro Organisation im [Entra Admin Center](https://entra.microsoft.com) unter App-Registrierungen:
+
+1. **Neue Registrierung**, Unterstützte Kontotypen **Mehrere Entra ID-Mandanten**. Bei „Nur einzelner Mandant“ schlägt die Anmeldung fehl.
+2. Verwalten → **Authentifizierung** → Umleitungs-URI hinzufügen → Plattform für Mobil- und Desktopanwendungen (nicht „Web“), eigene URI `http://localhost`. Kein Geheimnis anlegen.
+3. Verwalten → **API-Berechtigungen**, Microsoft Graph, delegiert: `User.Read`, `Mail.Read`, `offline_access`. Je nach Richtlinie muss ein Admin zustimmen.
+4. Übersicht → **Anwendungs-ID (Client-ID)** kopieren und in Nox eintragen. Nicht die Verzeichnis-ID.
+
+## Modell messen
+
+```sh
+cd src-tauri
+cargo run --example eval -- binaries/llama/llama-server <modell.gguf> ../eval/synthetic.jsonl
+```
+
+Erkennung doppelter To-dos: `cargo run --example duplicates -- binaries/llama/llama-server <modell.gguf> ../eval/duplicates-6.json`
+
+Alles in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/real.jsonl`, die Datei ist von Git ausgeschlossen.
+
+## Aufbau
+
+- `src-tauri/src/pipeline.rs`: Schleife: abholen, lesen, aufräumen, warten
+- `src-tauri/src/connectors/`: ein Modul pro Quelle
+- `src-tauri/src/extract.rs`: Prompt, Schema und Prüfung der Modellantwort
+- `src-tauri/src/same.rs`: erkennt dieselbe Aufgabe in anderen Worten
+- `src/`: Oberfläche, ohne Zugriff auf Netz oder Tokens

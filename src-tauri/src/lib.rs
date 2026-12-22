@@ -1,0 +1,392 @@
+pub mod connectors;
+pub mod db;
+pub mod error;
+pub mod extract;
+mod keychain;
+pub mod llm;
+pub mod model;
+pub mod pipeline;
+pub mod same;
+mod speech;
+#[cfg(test)]
+mod testserver;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
+
+use connectors::outlook::Outlook;
+use db::{Status, TYPED, Todo, VOICE};
+use error::{Error, Result};
+use model::QWEN_4B;
+use pipeline::{ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, WELCOMED};
+use speech::Speech;
+
+type Nox<'a> = State<'a, Arc<Core>>;
+
+#[derive(Serialize)]
+struct View {
+    todos: Vec<Todo>,
+    waiting: i64,
+    model_ready: bool,
+    model_size: u64,
+    client_id: Option<String>,
+    account: Option<String>,
+    apple_mail: bool,
+    speech: bool,
+    welcome: bool,
+    live: Live,
+}
+
+#[tauri::command]
+fn view(core: Nox, speech: State<Speech>) -> Result<View> {
+    Ok(View {
+        todos: core.db.todos()?,
+        waiting: core.db.count_unread()?,
+        model_ready: model::installed(&core.models, &QWEN_4B).is_some(),
+        model_size: QWEN_4B.size,
+        client_id: core.db.get(CLIENT_ID)?,
+        account: core.db.get(ACCOUNT)?,
+        apple_mail: core.db.get(MAIL)?.is_some(),
+        speech: speech.available(),
+        welcome: core.db.get(WELCOMED)?.is_none(),
+        live: core.live(),
+    })
+}
+
+#[tauri::command]
+fn set_status(core: Nox, id: i64, status: Status) -> Result<()> {
+    core.db.set_status(id, status)?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn split_todo(core: Nox, id: i64) -> Result<()> {
+    core.db.split(id)?;
+    core.changed();
+    Ok(())
+}
+
+/// Returns the id of the new to-do.
+#[tauri::command]
+fn add_todo(core: Nox, text: String, voice: bool) -> Result<i64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::other("Kein Text."));
+    }
+    let source = if voice { VOICE } else { TYPED };
+    let id = core.db.add(text, source, chrono::Utc::now().timestamp())?;
+    core.changed();
+    core.wake.notify_one();
+    Ok(id)
+}
+
+#[tauri::command]
+async fn speech_start(speech: State<'_, Speech>) -> Result<()> {
+    speech.start().await
+}
+
+#[tauri::command]
+async fn speech_stop(speech: State<'_, Speech>) -> Result<String> {
+    speech.stop().await
+}
+
+#[tauri::command]
+async fn speech_cancel(speech: State<'_, Speech>) -> Result<()> {
+    speech.cancel().await;
+    Ok(())
+}
+
+#[tauri::command]
+fn welcomed(core: Nox) -> Result<()> {
+    core.db.set(WELCOMED, Some("yes"))?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn check_now(core: Nox) {
+    core.wake.notify_one();
+}
+
+#[tauri::command]
+fn open_source(core: Nox, id: i64) -> Result<()> {
+    match core.db.url_of(id)? {
+        Some(url) => open_link(&url),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+async fn download_model(core: Nox<'_>) -> Result<()> {
+    if core.live().downloading.is_some() {
+        return Ok(());
+    }
+    core.update(|l| (l.downloading, l.model_error) = (Some(0), None));
+    let mut last = Instant::now();
+    let done = model::download(&core.models, &QWEN_4B, QWEN_4B.url, |bytes| {
+        if last.elapsed() > Duration::from_millis(250) {
+            last = Instant::now();
+            core.update(|l| l.downloading = Some(bytes));
+        }
+    })
+    .await;
+    core.update(|l| {
+        l.downloading = None;
+        l.model_error = done.err().map(|e| e.to_string());
+    });
+    core.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+async fn connect_outlook(core: Nox<'_>, client_id: String) -> Result<()> {
+    if core.live().connecting {
+        return Ok(());
+    }
+    core.update(|l| (l.connecting, l.outlook_error) = (true, None));
+    let result = connect(&core, client_id.trim()).await;
+    core.update(|l| {
+        l.connecting = false;
+        l.outlook_error = result.err().map(|e| e.to_string());
+    });
+    core.wake.notify_one();
+    Ok(())
+}
+
+async fn connect(core: &Core, client_id: &str) -> Result<()> {
+    let mut outlook = Outlook::login(client_id, open_link).await?;
+    let me = outlook.account().await?;
+    keychain::save(outlook.refresh_token())?;
+    if core.db.get(ACCOUNT)?.as_deref() != Some(&me.address) {
+        core.db.set(CURSOR, None)?;
+    }
+    core.db.set(CLIENT_ID, Some(client_id))?;
+    core.db.set(MY_NAME, Some(&me.name))?;
+    core.db.set(ACCOUNT, Some(&me.address))?;
+    *core.outlook.lock().await = Some(outlook);
+    Ok(())
+}
+
+#[tauri::command]
+async fn disconnect_outlook(core: Nox<'_>) -> Result<()> {
+    *core.outlook.lock().await = None;
+    keychain::clear()?;
+    core.db.set(ACCOUNT, None)?;
+    core.db.set(CURSOR, None)?;
+    core.update(|l| l.outlook_error = None);
+    Ok(())
+}
+
+/// macOS asks the user on the first call, so this can take a while.
+#[tauri::command]
+async fn connect_mail(core: Nox<'_>) -> Result<()> {
+    let name = core.mail.name().await?;
+    if !name.is_empty() {
+        core.db.set(MY_NAME, Some(&name))?;
+    }
+    core.db.set(MAIL, Some("on"))?;
+    core.update(|l| l.mail_error = None);
+    core.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+fn disconnect_mail(core: Nox) -> Result<()> {
+    core.db.set(MAIL, None)?;
+    core.db.set(MAIL_CURSOR, None)?;
+    core.update(|l| l.mail_error = None);
+    Ok(())
+}
+
+fn open_link(url: &str) -> Result<()> {
+    // Links come out of mail data; `open` would also start files and other apps.
+    if !url.starts_with("https://") && !url.starts_with("message://%3C") {
+        return Err(Error::other("Link ist nicht verfügbar."));
+    }
+    std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .spawn()?;
+    Ok(())
+}
+
+fn show(app: &AppHandle) {
+    let _ = app.set_activation_policy(ActivationPolicy::Regular);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let new = MenuItem::with_id(app, "new", "Neues To-do …", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", "Jetzt prüfen", true, None::<&str>)?;
+    let setup = MenuItem::with_id(app, "setup", "Quellen und Modell …", true, None::<&str>)?;
+    let auto = CheckMenuItem::with_id(
+        app,
+        "auto",
+        "Bei Anmeldung starten",
+        true,
+        auto_on,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", "Nox beenden", true, None::<&str>)?;
+    let line = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&new, &check, &setup, &auto, &line, &quit])?;
+
+    TrayIconBuilder::with_id("nox")
+        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+        .tooltip("Nox")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show(tray.app_handle());
+            }
+        })
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "check" => app.state::<Arc<Core>>().wake.notify_one(),
+            "new" => {
+                show(app);
+                let _ = app.emit("new", ());
+            }
+            "setup" => {
+                show(app);
+                let _ = app.emit("setup", ());
+            }
+            "auto" => {
+                let launch = app.autolaunch();
+                let on = launch.is_enabled().unwrap_or(false);
+                let _ = if on {
+                    launch.disable()
+                } else {
+                    launch.enable()
+                };
+                let _ = auto.set_checked(launch.is_enabled().unwrap_or(false));
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        // Must be first: a second start only brings up the running window.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            view,
+            set_status,
+            split_todo,
+            check_now,
+            welcomed,
+            open_source,
+            download_model,
+            connect_outlook,
+            disconnect_outlook,
+            connect_mail,
+            disconnect_mail,
+            add_todo,
+            speech_start,
+            speech_stop,
+            speech_cancel
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            tray(&handle)?;
+            // NOX_DATA_DIR keeps development and tests away from real data.
+            let data = match std::env::var_os("NOX_DATA_DIR") {
+                Some(dir) => dir.into(),
+                None => app.path().app_data_dir()?,
+            };
+            std::fs::create_dir_all(&data)?;
+            let server = app.path().resource_dir()?.join("llama/llama-server");
+            let ears = handle.clone();
+            let helper = app.path().resource_dir()?.join("speech/nox-speech");
+            app.manage(Speech::new(helper, move |heard| {
+                let _ = ears.emit("speech", heard);
+            }));
+            let ui = handle.clone();
+            let core = Core::new(
+                &data,
+                server,
+                Box::new(move || {
+                    let _ = ui.emit("changed", ());
+                    if let (Some(core), Some(tray)) =
+                        (ui.try_state::<Arc<Core>>(), ui.tray_by_id("nox"))
+                    {
+                        let n = core.db.count_suggested().unwrap_or(0);
+                        let _ = tray.set_title((n > 0).then(|| n.to_string()));
+                    }
+                }),
+            )?;
+            let core = Arc::new(core);
+            app.manage(core.clone());
+            let (app_, core_) = (handle.clone(), core.clone());
+            tauri::async_runtime::spawn(async move {
+                app_.state::<Speech>().check().await;
+                core_.changed();
+            });
+            tauri::async_runtime::spawn(async move { core.run().await });
+            // Logout or `kill`: leave through RunEvent::Exit, so the model process stops too.
+            let quit = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                use tokio::signal::unix::{SignalKind, signal};
+                if let Ok(mut term) = signal(SignalKind::terminate()) {
+                    term.recv().await;
+                    quit.exit(0);
+                }
+            });
+
+            if std::env::args().any(|a| a == "--hidden") {
+                app.set_activation_policy(ActivationPolicy::Accessory);
+            } else {
+                show(&handle);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps Nox running in the menu bar.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                // Never keep listening without a visible window.
+                let app = window.app_handle().clone();
+                tauri::async_runtime::spawn(async move { app.state::<Speech>().cancel().await });
+                let _ = window.hide();
+                let _ = window
+                    .app_handle()
+                    .set_activation_policy(ActivationPolicy::Accessory);
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Nox konnte nicht starten");
+
+    app.run(|app, event| match event {
+        RunEvent::Reopen { .. } => show(app),
+        RunEvent::Exit => {
+            if let Some(core) = app.try_state::<Arc<Core>>() {
+                pipeline::kill_leftover(&core.pidfile);
+            }
+        }
+        _ => {}
+    });
+}

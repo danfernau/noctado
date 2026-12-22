@@ -1,0 +1,36 @@
+{
+  "list": [
+    {"id": 101, "title": "Drucker im 2. Stock austauschen", "author": "Empfang", "subject": "Drucker", "quote": "Der Drucker im 2. Stock ist kaputt, tauschst du ihn aus?"},
+    {"id": 102, "title": "Quartalszahlen an Vorstand melden", "author": "Greta Noll", "subject": "Q4", "quote": "Meldest du dem Vorstand die Quartalszahlen?"},
+    {"id": 103, "title": "Elternabend absagen", "author": "", "subject": "", "quote": "Elternabend absagen"},
+    {"id": 104, "title": "Kommentar zu Ticket 512 schreiben", "author": "Ivan Horvat", "subject": "Ticket 512", "quote": "Schreibst du deinen Kommentar bitte ins Ticket?"},
+    {"id": 105, "title": "Book train to Vienna", "author": "", "subject": "", "quote": "Book train to Vienna"},
+    {"id": 106, "title": "Arbeitsvertrag für Samira vorbereiten", "author": "HR", "subject": "Samira Aziz", "quote": "Bereitest du den Arbeitsvertrag für Samira vor?"},
+    {"id": 107, "title": "Rasen mähen", "author": "", "subject": "", "quote": "Rasen mähen"},
+    {"id": 108, "title": "Umfrage zur Kantine ausfüllen", "author": "Betriebsrat", "subject": "Kantine", "quote": "Bitte füllt die Umfrage zur Kantine aus."},
+    {"id": 109, "title": "Logo in hoher Auflösung an Agentur schicken", "author": "Agentur Blau", "subject": "Logo", "quote": "Könnt ihr uns das Logo in hoher Auflösung schicken?"}
+  ],
+  "cases": [
+    {"same": 101, "new": {"title": "Neuen Drucker für den 2. Stock hinstellen", "quote": "Neuen Drucker für den 2. Stock hinstellen"}},
+    {"same": 102, "new": {"title": "Vorstand die Q4-Zahlen schicken", "quote": "Vorstand die Q4-Zahlen schicken"}},
+    {"same": 103, "new": {"title": "Elternabend canceln", "due": "2026-12-23", "quote": "morgen Elternabend canceln"}},
+    {"same": 104, "new": {"title": "Ticket 512 kommentieren", "author": "Ivan Horvat", "subject": "", "quote": "Mir fehlt noch dein Kommentar in 512"}},
+    {"same": 105, "new": {"title": "Zugticket nach Wien buchen", "quote": "Zugticket nach Wien buchen"}},
+    {"same": 106, "new": {"title": "Samiras Arbeitsvertrag fertig machen", "quote": "Samiras Arbeitsvertrag fertig machen"}},
+    {"same": 107, "new": {"title": "Den Rasen schneiden", "quote": "Den Rasen schneiden"}},
+    {"same": 108, "new": {"title": "Kantinen-Umfrage beantworten", "author": "Betriebsrat", "subject": "Erinnerung", "quote": "Denkt bitte an die Kantinen-Umfrage, es fehlen noch Antworten."}},
+    {"same": 109, "new": {"title": "Agentur Blau das Logo schicken", "quote": "Agentur Blau das Logo schicken"}},
+
+    {"same": null, "new": {"title": "Beamer im 2. Stock austauschen", "author": "Empfang", "subject": "Beamer", "quote": "Der Beamer im 2. Stock ist auch kaputt, tauschst du ihn aus?"}},
+    {"same": null, "new": {"title": "Drucker im 4. Stock austauschen", "author": "Empfang", "subject": "Drucker", "quote": "Der Drucker im 4. Stock ist kaputt, tauschst du ihn aus?"}},
+    {"same": null, "new": {"title": "Personalzahlen an Vorstand melden", "author": "Greta Noll", "subject": "Personal", "quote": "Meldest du dem Vorstand die Personalzahlen?"}},
+    {"same": null, "new": {"title": "Elternabend vorbereiten", "quote": "Elternabend vorbereiten"}},
+    {"same": null, "new": {"title": "Kommentar zu Ticket 521 schreiben", "author": "Ivan Horvat", "subject": "Ticket 521", "quote": "Schreibst du hier bitte auch einen Kommentar?"}},
+    {"same": null, "new": {"title": "Book train to Prague", "quote": "Book train to Prague"}},
+    {"same": null, "new": {"title": "Aufhebungsvertrag für Samira vorbereiten", "author": "HR", "subject": "Samira Aziz", "quote": "Bereitest du den Aufhebungsvertrag für Samira vor?"}},
+    {"same": null, "new": {"title": "Hecke schneiden", "quote": "Hecke schneiden"}},
+    {"same": null, "new": {"title": "Umfrage zum Parkplatz ausfüllen", "author": "Betriebsrat", "subject": "Parkplatz", "quote": "Bitte füllt die Umfrage zum Parkplatz aus."}},
+    {"same": null, "new": {"title": "Fotos in hoher Auflösung an Agentur schicken", "author": "Agentur Blau", "subject": "Fotos", "quote": "Könnt ihr uns die Fotos in hoher Auflösung schicken?"}},
+    {"same": null, "new": {"title": "Logo überarbeiten lassen", "quote": "Logo überarbeiten lassen"}}
+  ]
+}

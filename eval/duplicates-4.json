@@ -1,0 +1,33 @@
+{
+  "list": [
+    {"id": 61, "title": "Vertragsentwurf an Bosch senden", "author": "Miriam Falk", "subject": "Bosch", "quote": "Sendest du Bosch bitte den Vertragsentwurf?"},
+    {"id": 62, "title": "Frau Schmitt zurückrufen", "author": "Empfang", "subject": "Rückruf", "quote": "Frau Schmitt bittet um Rückruf."},
+    {"id": 63, "title": "Zeugnis für Leon schreiben", "author": "HR", "subject": "Zeugnis Leon Graf", "quote": "Schreibst du bitte das Zeugnis für Leon?"},
+    {"id": 64, "title": "Rechnung an Möbel Krause schicken", "author": "", "subject": "", "quote": "Rechnung an Möbel Krause schicken"},
+    {"id": 65, "title": "Share roadmap with Anita", "author": "Anita Rao", "subject": "Roadmap", "quote": "Could you share the latest roadmap with me?"},
+    {"id": 66, "title": "Mit Paul über Gehalt sprechen", "author": "", "subject": "", "quote": "Mit Paul über Gehalt sprechen"},
+    {"id": 67, "title": "Müll rausbringen", "author": "", "subject": "", "quote": "Müll rausbringen"},
+    {"id": 68, "title": "Zugang für Kundin Vogel zurücksetzen", "author": "Support", "subject": "Ticket 88", "quote": "Kannst du den Zugang von Frau Vogel zurücksetzen?"}
+  ],
+  "cases": [
+    {"same": 61, "new": {"title": "Bosch den Entwurf vom Vertrag schicken", "quote": "Bosch den Entwurf vom Vertrag schicken"}},
+    {"same": 62, "new": {"title": "Schmitt anrufen", "due": "2026-12-23", "quote": "morgen Schmitt anrufen"}},
+    {"same": 63, "new": {"title": "Leons Arbeitszeugnis verfassen", "quote": "Leons Arbeitszeugnis verfassen"}},
+    {"same": 64, "new": {"title": "Krause die Rechnung schicken", "author": "Miriam Falk", "subject": "Krause", "quote": "Möbel Krause wartet noch auf die Rechnung, schickst du sie?"}},
+    {"same": 65, "new": {"title": "Anita die Roadmap schicken", "quote": "Anita die Roadmap schicken"}},
+    {"same": 66, "new": {"title": "Gehaltsgespräch mit Paul führen", "quote": "Gehaltsgespräch mit Paul führen"}},
+    {"same": 67, "new": {"title": "Den Müll runterbringen", "quote": "Den Müll runterbringen"}},
+    {"same": 68, "new": {"title": "Passwort von Frau Vogel zurücksetzen", "author": "Support", "subject": "Ticket 88", "quote": "Frau Vogel kommt immer noch nicht rein, setzt du ihr Passwort zurück?"}},
+
+    {"same": null, "new": {"title": "Vertragsentwurf an Siemens senden", "quote": "Vertragsentwurf an Siemens senden"}},
+    {"same": null, "new": {"title": "Frau Schulz zurückrufen", "author": "Empfang", "subject": "Rückruf", "quote": "Frau Schulz bittet um Rückruf."}},
+    {"same": null, "new": {"title": "Zeugnis für Lena schreiben", "quote": "Zeugnis für Lena schreiben"}},
+    {"same": null, "new": {"title": "Rechnung an Bäckerei Lang schicken", "quote": "Rechnung an Bäckerei Lang schicken"}},
+    {"same": null, "new": {"title": "Share roadmap with Tomás", "author": "Tomás Silva", "subject": "Roadmap", "quote": "Could you share the roadmap with me too?"}},
+    {"same": null, "new": {"title": "Mit Paul über Urlaub sprechen", "quote": "Mit Paul über Urlaub sprechen"}},
+    {"same": null, "new": {"title": "Mit Petra über Gehalt sprechen", "quote": "Mit Petra über Gehalt sprechen"}},
+    {"same": null, "new": {"title": "Zugang für Herrn Adler zurücksetzen", "author": "Support", "subject": "Ticket 91", "quote": "Kannst du den Zugang von Herrn Adler zurücksetzen?"}},
+    {"same": null, "new": {"title": "Bosch wegen Termin anrufen", "quote": "Bosch wegen Termin anrufen"}},
+    {"same": null, "new": {"title": "Altpapier wegbringen", "quote": "Altpapier wegbringen"}}
+  ]
+}
