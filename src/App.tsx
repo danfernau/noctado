@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { api, connected, on, type View } from "./api";
+import { api, connected, on, onSelect, type View } from "./api";
 import { List } from "./List";
 import type { Mode } from "./NewTodo";
 import { Moon } from "./Moon";
@@ -19,6 +19,8 @@ export function App() {
   // Undecided: the setup shows until there is something to list.
   const [setup, setSetup] = useState<boolean>();
   const [adding, setAdding] = useState<Mode>();
+  // Here and not in the list, so that a notification can pick one while the settings show.
+  const [selected, setSelected] = useState<number>();
   // Undecided: shown once, then only when asked for.
   const [intro, setIntro] = useState<boolean>();
 
@@ -42,7 +44,12 @@ export function App() {
       setIntro(false);
       setAdding("type");
     });
+    const offSelect = onSelect((id) => {
+      show(false);
+      if (id) setSelected(id);
+    });
     return () => {
+      offSelect();
       offNew();
       offChanged();
       offSetup();
@@ -80,7 +87,7 @@ export function App() {
   const body = settings ? (
     <Setup view={view} onDone={() => show(false)} onWelcome={() => setIntro(true)} />
   ) : (
-    <List view={view} adding={adding} onAdd={setAdding} onSetup={() => show(true)} />
+    <List view={view} selected={selected} onSelect={setSelected} adding={adding} onAdd={setAdding} onSetup={() => show(true)} />
   );
   return (
     <>

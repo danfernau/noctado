@@ -6,6 +6,8 @@ mod keychain;
 pub mod llm;
 pub mod model;
 pub mod pipeline;
+mod remind;
+pub mod repeat;
 pub mod same;
 mod speech;
 #[cfg(test)]
@@ -20,15 +22,16 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 
 use connectors::microsoft::{Access, Graph};
 use connectors::{outlook, teams};
-use db::{Status, TYPED, Todo, VOICE};
+use db::{Schedule, Status, TYPED, Todo, VOICE};
 use error::{Error, Result};
 use model::QWEN_4B;
 use pipeline::{
-    ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, TEAMS, TEAMS_ME,
-    TEAMS_SINCE, WELCOMED,
+    ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, REMIND_AT, REMIND_BEFORE,
+    TEAMS, TEAMS_ME, TEAMS_SINCE, WELCOMED,
 };
 use speech::Speech;
 
@@ -46,11 +49,14 @@ struct View {
     teams: Option<String>,
     speech: bool,
     welcome: bool,
+    remind_at: String,
+    remind_before: i64,
     live: Live,
 }
 
 #[tauri::command]
 fn view(core: Nox, speech: State<Speech>) -> Result<View> {
+    let remind = remind::Defaults::load(&core)?;
     Ok(View {
         todos: core.db.todos()?,
         waiting: core.db.count_unread()?,
@@ -62,6 +68,8 @@ fn view(core: Nox, speech: State<Speech>) -> Result<View> {
         teams: core.db.get(TEAMS)?,
         speech: speech.available(),
         welcome: core.db.get(WELCOMED)?.is_none(),
+        remind_at: remind.at.format("%H:%M").to_string(),
+        remind_before: remind.before,
         live: core.live(),
     })
 }
@@ -71,6 +79,64 @@ fn set_status(core: Nox, id: i64, status: Status) -> Result<()> {
     core.db.set_status(id, status)?;
     core.changed();
     Ok(())
+}
+
+#[tauri::command]
+fn rename_todo(core: Nox, id: i64, title: String) -> Result<()> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() {
+        return Err(Error::other("Kein Text."));
+    }
+    core.db.rename(id, &title)?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn set_schedule(core: Nox, id: i64, schedule: Schedule) -> Result<()> {
+    if let Some(time) = &schedule.time {
+        remind::check_time(time)?;
+    }
+    remind::check_before(schedule.before.unwrap_or(0))?;
+    core.db.schedule(id, &schedule)?;
+    core.changed();
+    Ok(())
+}
+
+/// The usual time and lead for to-dos without their own.
+#[tauri::command]
+fn set_reminders(core: Nox, at: String, before: i64) -> Result<()> {
+    remind::check_time(&at)?;
+    remind::check_before(before)?;
+    core.db.set(REMIND_AT, Some(&at))?;
+    core.db.set(REMIND_BEFORE, Some(&before.to_string()))?;
+    core.changed();
+    Ok(())
+}
+
+/// macOS does not tell whether notifications are allowed, so the user has to look.
+#[tauri::command]
+fn test_reminder(app: AppHandle) -> Result<()> {
+    notify(
+        &app,
+        remind::Note {
+            id: None,
+            title: "Nox erinnert dich".into(),
+            body: "So sieht eine Erinnerung aus.".into(),
+        },
+    )
+}
+
+fn notify(app: &AppHandle, note: remind::Note) -> Result<()> {
+    // The id comes back with the click, see `run`.
+    let id = note.id.and_then(|id| i32::try_from(id).ok()).unwrap_or(0);
+    app.notification()
+        .builder()
+        .id(id)
+        .title(note.title)
+        .body(note.body)
+        .show()
+        .map_err(|e| Error::other(e.to_string()))
 }
 
 #[tauri::command]
@@ -356,9 +422,14 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             view,
             set_status,
+            rename_todo,
+            set_schedule,
+            set_reminders,
+            test_reminder,
             split_todo,
             check_now,
             welcomed,
@@ -412,6 +483,17 @@ pub fn run() {
                 app_.state::<Speech>().check().await;
                 core_.changed();
             });
+            let clicked = handle.clone();
+            handle.notification().on_action(move |action| {
+                let id = action.notification().map_or(0, |n| n.id());
+                let app = clicked.clone();
+                let _ = clicked.run_on_main_thread(move || {
+                    show(&app);
+                    let _ = app.emit("select", id);
+                });
+            })?;
+            let (app_, core_) = (handle.clone(), core.clone());
+            tauri::async_runtime::spawn(remind::run(core_, move |note| notify(&app_, note)));
             tauri::async_runtime::spawn(async move { core.run().await });
             // Logout or `kill`: leave through RunEvent::Exit, so the model process stops too.
             let quit = handle.clone();

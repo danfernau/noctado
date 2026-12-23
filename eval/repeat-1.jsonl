@@ -1,0 +1,18 @@
+{"author": "", "subject": "", "body": "Jeden Montag Report schicken", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["report"], "due": "2026-12-28", "repeat": "week"}]}
+{"author": "", "subject": "", "body": "Täglich um 8 Uhr Tabletten nehmen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["tablette"], "due": "2026-12-22", "repeat": "day", "time": "08:00"}]}
+{"author": "", "subject": "", "body": "Am 5. jedes Monats Miete überweisen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["miete"], "due": "2027-01-05", "repeat": "month"}]}
+{"author": "", "subject": "", "body": "Morgen um 14 Uhr Jana anrufen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["jana"], "due": "2026-12-23", "time": "14:00"}]}
+{"author": "", "subject": "", "body": "Pflanzen gießen jeden Freitag", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["pflanzen"], "due": "2026-12-25", "repeat": "week"}]}
+{"author": "", "subject": "", "body": "Wochenbericht bis Freitag fertig machen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["wochenbericht"], "due": "2026-12-25"}]}
+{"author": "", "subject": "", "body": "Monatsabschluss prüfen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["monatsabschluss"], "due": null}]}
+{"author": "", "subject": "", "body": "Water the plants every weekday", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["plants"], "due": "2026-12-22", "repeat": "workday"}]}
+{"author": "Jana Keller", "subject": "Rechnungen", "body": "Hi Daniel,\n\nkannst du mir ab jetzt bitte jeden Freitag die offenen Rechnungen schicken? Dann kann ich sie gleich verbuchen.\n\nDanke, Jana", "sent": "2026-12-22", "expect": [{"any": ["rechnung"], "due": "2026-12-25", "repeat": "week"}]}
+{"author": "Jana Keller", "subject": "Zeiterfassung", "body": "Hallo Daniel, bitte trag deine Stunden monatlich zum Monatsende im Portal ein.", "sent": "2026-12-22", "expect": [{"any": ["stunden"], "due": "2026-12-31", "repeat": "month"}]}
+{"author": "Jana Keller", "subject": "Weekly sync", "body": "Hi Daniel, our weekly sync moves to 10 am from now on. No action needed.", "sent": "2026-12-22", "expect": []}
+{"author": "Jana Keller", "subject": "", "body": "Hallo Daniel, für unser wöchentliches Meeting brauche ich von dir bis morgen einmalig die Teilnehmerliste.", "sent": "2026-12-22", "expect": [{"any": ["teilnehmerliste"], "due": "2026-12-23"}]}
+{"author": "Jana Keller", "subject": "", "body": "Tom kümmert sich ab Januar jeden Montag um das Backup. Nur zur Info.", "sent": "2026-12-22", "expect": []}
+{"author": "Sarah Lind", "subject": "", "body": "Hi Daniel, please send me the sales numbers every Monday so I can prepare the board call.", "sent": "2026-12-22", "expect": [{"any": ["sales", "numbers"], "due": "2026-12-28", "repeat": "week"}]}
+{"author": "Jana Keller", "subject": "", "body": "Schau bitte bis Donnerstag über den Monatsbericht.", "sent": "2026-12-22", "expect": [{"any": ["monatsbericht"], "due": "2026-12-24"}]}
+{"author": "Jana Keller", "subject": "", "body": "Jana Keller: Kannst du ab jetzt jeden Morgen kurz das Dashboard checken?", "sent": "2026-12-22", "source": "teams", "expect": [{"any": ["dashboard"], "due": "2026-12-22", "repeat": "day"}]}
+{"author": "Jana Keller", "subject": "", "body": "Jana Keller: Schickst du mir den wöchentlichen Report noch bis heute Abend?", "sent": "2026-12-22", "source": "teams", "expect": [{"any": ["report"], "due": "2026-12-22"}]}
+{"author": "", "subject": "", "body": "Alle zwei Wochen Filter reinigen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["filter"], "due": null}]}

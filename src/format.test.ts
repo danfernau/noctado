@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agoLabel, dueLabel, leftLabel } from "./format";
+import { agoLabel, dueLabel, isoDay, leftLabel, scheduleLabel } from "./format";
 
 const now = new Date(2026, 11, 22, 23, 30);
 
@@ -15,6 +15,16 @@ test("due dates read like speech", () => {
 test("clock change does not shift a day", () => {
   expect(dueLabel("2026-03-30", new Date(2026, 2, 29, 0, 30))).toBe("Morgen");
   expect(dueLabel("2026-10-26", new Date(2026, 9, 25, 0, 30))).toBe("Morgen");
+});
+
+test("date, time and rhythm in one line", () => {
+  expect(scheduleLabel({ due: null, time: null, repeat: null }, now)).toBe("");
+  expect(scheduleLabel({ due: "2026-12-23", time: "14:00", repeat: null }, now)).toBe("Morgen 14:00");
+  expect(scheduleLabel({ due: "2026-12-28", time: null, repeat: "week" }, now)).toBe("Mo, wöchentlich");
+});
+
+test("the day is local, also late in the evening", () => {
+  expect(isoDay(now)).toBe("2026-12-22");
 });
 
 test("time since last check", () => {

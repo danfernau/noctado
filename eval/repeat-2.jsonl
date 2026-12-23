@@ -1,0 +1,15 @@
+{"author": "", "subject": "", "body": "Jeden Donnerstag Müll rausbringen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["müll"], "due": "2026-12-24", "repeat": "week"}]}
+{"author": "", "subject": "", "body": "Monatlich Kreditkartenabrechnung prüfen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["kreditkarte"], "due": "2026-12-22", "repeat": "month"}]}
+{"author": "", "subject": "", "body": "Werktags um 9:30 Standup vorbereiten", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["standup"], "due": "2026-12-22", "repeat": "workday", "time": "09:30"}]}
+{"author": "", "subject": "", "body": "Call mom every Sunday", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["mom"], "due": "2026-12-27", "repeat": "week"}]}
+{"author": "", "subject": "", "body": "Zahnarzt am Mittwoch um 15:30 Uhr", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["zahnarzt"], "due": "2026-12-23", "time": "15:30"}]}
+{"author": "", "subject": "", "body": "Jahresbericht bis Montag lesen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["jahresbericht"], "due": "2026-12-28"}]}
+{"author": "", "subject": "", "body": "Immer zum 1. des Monats Zählerstand ablesen", "sent": "2026-12-22", "source": "typed", "expect": [{"any": ["zähler"], "due": "2027-01-01", "repeat": "month"}]}
+{"author": "Mira Vogt", "subject": "", "body": "Hi Daniel, könntest du bitte jeden Dienstag die Kennzahlen im Sheet aktualisieren? Am besten vormittags.", "sent": "2026-12-22", "expect": [{"any": ["kennzahlen"], "due": "2026-12-29", "repeat": "week"}]}
+{"author": "Nils Arendt", "subject": "", "body": "Hallo Daniel, das Backup läuft jede Nacht automatisch. Heute ist es fehlgeschlagen, kannst du bitte nachsehen?", "sent": "2026-12-22", "expect": [{"any": ["backup"], "due": null}]}
+{"author": "Ben Ortner", "subject": "", "body": "Hi, could you update the forecast on a monthly basis from now on? Finance needs it.", "sent": "2026-12-22", "expect": [{"any": ["forecast"], "due": "2026-12-22", "repeat": "month"}]}
+{"author": "Team", "subject": "", "body": "Unser monatlicher Newsletter ist da. Viel Spaß beim Lesen!", "sent": "2026-12-22", "expect": []}
+{"author": "Jana Keller", "subject": "", "body": "Ich schicke dir ab jetzt jeden Freitag die Zahlen. Du musst nichts tun.", "sent": "2026-12-22", "expect": []}
+{"author": "Jana Keller", "subject": "", "body": "Mira Vogt: Kannst du bitte täglich die Tickets sichten, solange Tom weg ist?", "sent": "2026-12-22", "source": "teams", "expect": [{"any": ["ticket"], "due": "2026-12-22", "repeat": "day"}]}
+{"author": "Jana Keller", "subject": "", "body": "Mira Vogt: Kannst du morgen das Weekly übernehmen?", "sent": "2026-12-22", "source": "teams", "expect": [{"any": ["weekly"], "due": "2026-12-23"}]}
+{"author": "Lea Winter", "subject": "", "body": "Bitte denk daran, die Umsatzsteuer jeden Monat bis zum 10. zu melden.", "sent": "2026-12-22", "expect": [{"any": ["umsatzsteuer"], "due": "2027-01-10", "repeat": "month"}]}

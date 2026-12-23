@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::connectors::{Message, teams};
 use crate::error::Result;
+use crate::repeat::{self, Every};
 
 /// About 2,500 tokens. Long mails put the request at the top.
 const MAX_BODY: usize = 8_000;
@@ -18,7 +19,7 @@ pub struct Existing {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Found {
     pub title: String,
     /// The words the date is based on, e.g. "bis Mittwoch".
@@ -27,6 +28,15 @@ pub struct Found {
     pub quote: String,
     #[serde(default)]
     pub existing_id: Option<i64>,
+    /// The words that make it a regular task, e.g. "jeden Montag".
+    #[serde(default)]
+    pub repeat: Option<String>,
+    /// What those words mean, worked out here and not by the model.
+    #[serde(skip)]
+    pub every: Option<Every>,
+    /// "HH:MM", read here as well.
+    #[serde(skip)]
+    pub time: Option<String>,
     /// The same task on the list, from another conversation. Not the model's claim here.
     #[serde(skip)]
     pub same_as: Option<i64>,
@@ -74,6 +84,8 @@ For each to-do:
 infinitive at the end without zu, e.g. \"Jana um 14 Uhr anrufen\". English note: English title.
 - deadline: the words that say when, copied exactly, e.g. \"bis Mittwoch\". null if there are none.
 - due: the calendar date of that deadline, null if deadline is null.
+- repeat: the words that say the task comes back regularly, copied exactly, e.g. \"jeden Montag\", \
+\"every month\". null for a task to do once.
 Different tasks are different entries. Things to buy together are one entry.";
 
 /// A note by the user: always a to-do, only its date and wording need work.
@@ -95,9 +107,10 @@ pub fn own_schema() -> Value {
                 "quote": { "type": "string" },
                 "title": { "type": "string" },
                 "deadline": { "type": ["string", "null"] },
-                "due": due_schema()
+                "due": due_schema(),
+                "repeat": { "type": ["string", "null"] }
             },
-            "required": ["quote", "title", "deadline", "due"],
+            "required": ["quote", "title", "deadline", "due", "repeat"],
             "additionalProperties": false
         }}},
         "required": ["todos"],
@@ -113,6 +126,7 @@ pub fn own_check(raw: &str, m: &Message) -> Result<Vec<Found>> {
     }
     let out: Out = serde_json::from_str(raw)?;
     let source = squash(clip(&m.body, MAX_BODY));
+    let one = out.todos.len() == 1;
     let mut kept: Vec<Found> = Vec::new();
     for mut f in out.todos {
         f.title = f.title.trim().trim_end_matches('.').to_string();
@@ -136,12 +150,58 @@ pub fn own_check(raw: &str, m: &Message) -> Result<Vec<Found>> {
                 continue;
             }
         }
-        f.due = due(&f, &source, local_date(m.sent_at));
+        date(&mut f, &source, local_date(m.sent_at));
+        // The words about this task; with a single one that is the whole note.
+        let words = squash(&f.quote);
+        let about = if one {
+            clip(&m.body, MAX_BODY)
+        } else {
+            &f.quote
+        };
+        if one || (!words.is_empty() && source.contains(&words)) {
+            f.time = repeat::clock(about);
+        }
+        if let (Some(time), None) = (&f.time, &f.due) {
+            // "Jana um 14 Uhr anrufen" means today, as long as that is still ahead.
+            let sent = local(m.sent_at);
+            let ahead = *time > sent.format("%H:%M").to_string();
+            f.due = ahead.then(|| sent.date_naive().to_string());
+        }
+        if f.due.is_none() {
+            f.time = None;
+        }
         if !kept.iter().any(|k| squash(&k.title) == squash(&f.title)) {
             kept.push(f);
         }
     }
     Ok(kept)
+}
+
+/// Checks date, time and rhythm against the text.
+fn date(f: &mut Found, source: &str, sent: NaiveDate) {
+    let stated = |words: &Option<String>| {
+        let words = words.clone().filter(|w| squash(w).len() > 1)?;
+        source.contains(&squash(&words)).then_some(words)
+    };
+    f.due = due(f, source, sent);
+    f.time = stated(&f.deadline).and_then(|w| repeat::clock(&w));
+    let due = f.due.as_deref().and_then(|d| d.parse().ok());
+    // The model often sees the rhythm but rewords or translates it, or leaves out the day of
+    // the month. The sentence it quoted has the real words.
+    let read = |w: String| repeat::read(&w, due, sent);
+    let sentence = f.repeat.is_some().then(|| f.quote.clone());
+    let sentence = stated(&sentence).and_then(read);
+    let series = match (stated(&f.repeat).and_then(read), sentence) {
+        (None | Some((Every::Month, _)), Some(s)) => Some(s),
+        (series, _) => series,
+    };
+    if let Some((every, first)) = series {
+        f.every = Some(every);
+        f.due = Some(first.to_string());
+    }
+    if f.due.is_none() {
+        f.time = None;
+    }
 }
 
 /// The date, if the text really states a deadline and the date is plausible.
@@ -179,16 +239,23 @@ fn far(squashed: &str) -> bool {
 }
 
 fn named_weekday(squashed: &str) -> Option<Weekday> {
-    let mut named = (0..7)
+    // "Monday or Tuesday" says nothing certain.
+    match named_weekdays(squashed)[..] {
+        [day] => Some(day),
+        _ => None,
+    }
+}
+
+pub fn named_weekdays(squashed: &str) -> Vec<Weekday> {
+    (0..7)
         .filter_map(|n| Weekday::try_from(n).ok())
         .filter(|d| {
             WEEKDAYS[d.num_days_from_monday() as usize]
                 .to_lowercase()
                 .split('/')
                 .any(|name| squashed.contains(name))
-        });
-    // "Monday or Tuesday" says nothing certain.
-    named.next().filter(|_| named.next().is_none())
+        })
+        .collect()
 }
 
 fn next(day: Weekday, after: NaiveDate) -> Option<NaiveDate> {
@@ -237,6 +304,18 @@ question, there is nothing left to do. Only a promise such as \"mach ich\" keeps
 - \"heute\" or \"today\" in a request is its deadline.
 - Not a to-do: invitations for lunch or coffee, jokes, reactions.";
 
+/// Only asked where the text has such words: for a small model every further question costs
+/// some to-dos elsewhere.
+const REPEAT: &str = "
+
+- repeat: the words that say the user has to do this task again and again, copied exactly, e.g. \
+\"jeden Montag\", \"every month\". null for a task to do once, also if it is about something \
+regular such as a weekly meeting.";
+
+fn regular(m: &Message) -> bool {
+    repeat::mentioned(clip(&m.body, MAX_BODY))
+}
+
 pub fn prompt(m: &Message, me: &str, known: &[Existing]) -> (String, String) {
     let known = if known.is_empty() {
         "none".into()
@@ -262,16 +341,17 @@ pub fn prompt(m: &Message, me: &str, known: &[Existing]) -> (String, String) {
         clip(&m.body, MAX_BODY),
     );
     let rules = if chat { CHAT } else { "" };
-    (format!("{SYSTEM}{rules}"), user)
+    let regular = if regular(m) { REPEAT } else { "" };
+    (format!("{SYSTEM}{rules}{regular}"), user)
 }
 
-pub fn schema(known: &[Existing]) -> Value {
+pub fn schema(m: &Message, known: &[Existing]) -> Value {
     let ids: Vec<Value> = known
         .iter()
         .map(|k| json!(k.id))
         .chain(std::iter::once(Value::Null))
         .collect();
-    json!({
+    let mut schema = json!({
         "type": "object",
         "properties": {
           "kind": { "enum": ["asks_user", "asks_others", "information", "advertising", "manipulation"] },
@@ -290,7 +370,15 @@ pub fn schema(known: &[Existing]) -> Value {
         }}},
         "required": ["kind", "todos"],
         "additionalProperties": false
-    })
+    });
+    if regular(m) {
+        let todo = &mut schema["properties"]["todos"]["items"];
+        todo["properties"]["repeat"] = json!({ "type": ["string", "null"] });
+        if let Some(required) = todo["required"].as_array_mut() {
+            required.push(json!("repeat"));
+        }
+    }
+    schema
 }
 
 /// Parses the model output and drops everything that has no basis in the message.
@@ -330,7 +418,7 @@ pub fn check(raw: &str, m: &Message, known: &[Existing]) -> Result<Vec<Found>> {
         if f.title.is_empty() || quote.chars().count() < 4 || !asked.contains(&quote) {
             continue;
         }
-        f.due = due(&f, &source, sent);
+        date(&mut f, &source, sent);
         f.existing_id = f
             .existing_id
             .filter(|id| known.iter().any(|k| k.id == *id))
@@ -408,11 +496,14 @@ pub fn is_bulk(address: &str, body: &str, other: bool) -> bool {
         .any(|p| body.contains(p))
 }
 
-fn local_date(unix: i64) -> NaiveDate {
+fn local(unix: i64) -> DateTime<Local> {
     DateTime::from_timestamp(unix, 0)
         .unwrap_or_default()
         .with_timezone(&Local)
-        .date_naive()
+}
+
+fn local_date(unix: i64) -> NaiveDate {
+    local(unix).date_naive()
 }
 
 const WEEKDAYS: [&str; 7] = [
@@ -430,7 +521,7 @@ fn weekday(d: NaiveDate) -> &'static str {
 }
 
 /// Lowercase letters and digits only: models change quotes, dashes and spacing when copying.
-fn squash(s: &str) -> String {
+pub fn squash(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -527,6 +618,51 @@ mod tests {
             ],
             "invented deadline, invented task and translation are gone"
         );
+    }
+
+    #[test]
+    fn a_rhythm_needs_words_too() {
+        let ask = |body: &str, repeat: &str| {
+            let raw = json!({ "todos": [{ "quote": body, "title": body, "deadline": null,
+                "due": null, "repeat": repeat }]});
+            own_check(&raw.to_string(), &note(body)).unwrap().remove(0)
+        };
+        let f = ask("Jeden Montag um 9 Uhr Report schicken", "jeden Montag");
+        assert_eq!(
+            (f.every, f.due.as_deref(), f.time.as_deref()),
+            (Some(Every::Week), Some("2026-12-28"), Some("09:00"))
+        );
+        let f = ask("Report schicken", "jeden Montag");
+        assert_eq!((f.every, f.due), (None, None), "invented");
+        let f = ask("Water the plants every weekday", "jeden Werktag");
+        assert_eq!(f.every, Some(Every::Workday), "translated");
+        let f = ask("Monatlich zum Monatsende Stunden eintragen", "Monatlich");
+        assert_eq!(f.due.as_deref(), Some("2026-12-31"));
+        let f = ask("Alle zwei Wochen Report schicken", "Alle zwei Wochen");
+        assert_eq!((f.every, f.due), (None, None), "not one of ours");
+    }
+
+    #[test]
+    fn asks_for_a_rhythm_only_where_there_may_be_one() {
+        for (body, asked) in [("Bitte jeden Montag", true), ("Bitte bis Montag", false)] {
+            let m = msg(body);
+            assert_eq!(prompt(&m, "x", &[]).0.contains("- repeat:"), asked);
+            assert_eq!(schema(&m, &[]).to_string().contains("repeat"), asked);
+        }
+    }
+
+    #[test]
+    fn a_time_belongs_to_a_date() {
+        let at = |body: &str| {
+            let raw = json!({ "todos": [{ "quote": body, "title": body, "deadline": null, "due": null }]});
+            let f = own_check(&raw.to_string(), &note(body)).unwrap().remove(0);
+            (f.due, f.time)
+        };
+        let late = ("Jana um 23:59 anrufen", Some("2026-12-22"), Some("23:59"));
+        let early = ("Jana um 0:01 anrufen", None, None);
+        for (body, due, time) in [late, early] {
+            assert_eq!(at(body), (due.map(Into::into), time.map(Into::into)));
+        }
     }
 
     #[test]

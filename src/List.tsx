@@ -1,23 +1,58 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, connected, type Status, type Todo, type View } from "./api";
 import { type Mode, NewTodo } from "./NewTodo";
-import { agoLabel, dueLabel, sourceLabel } from "./format";
+import { Schedule } from "./Schedule";
+import { agoLabel, scheduleLabel, sourceLabel } from "./format";
+
+/** Click into the text to change it. Enter or leaving saves, Esc brings the old one back. */
+function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }) {
+  return (
+    <p
+      className="name"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      role="textbox"
+      aria-label="To-do bearbeiten"
+      tabIndex={0}
+      spellCheck={false}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") e.currentTarget.textContent = todo.title;
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      }}
+      onBlur={(e) => {
+        const title = (e.currentTarget.textContent ?? "").trim();
+        if (title && title !== todo.title) onSave(title);
+        else e.currentTarget.textContent = todo.title;
+      }}
+    >
+      {todo.title}
+    </p>
+  );
+}
 
 type Undo = { id: number; from: Status; text: string };
 
 export function List({
   view,
+  selected,
+  onSelect,
   adding,
   onAdd,
   onSetup,
 }: {
   view: View;
+  selected?: number;
+  onSelect: (id?: number) => void;
   adding?: Mode;
   onAdd: (mode?: Mode) => void;
   onSetup: () => void;
 }) {
   const { todos, speech } = view;
-  const [selected, setSelected] = useState<number>();
+  const [editing, setEditing] = useState<number>();
   const [undo, setUndo] = useState<Undo[]>([]);
   const [error, setError] = useState<string>();
   const [toast, setToast] = useState(false);
@@ -31,6 +66,12 @@ export function List({
   );
   const current = todos[index];
   const original = current && [current, ...current.also].find((t) => t.url);
+
+  /** Moving to another to-do closes the date form, or it would be back on return. */
+  function setSelected(id?: number) {
+    if (id !== current?.id) setEditing(undefined);
+    onSelect(id);
+  }
 
   function run(action: Promise<unknown>) {
     setError(undefined);
@@ -65,7 +106,12 @@ export function List({
   }, [toast, undo]);
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
     if (adding || e.metaKey || e.ctrlKey || e.altKey) return;
+    // The date form keeps its own keys. After a click beside it the others still work,
+    // except those of the actions it hides.
+    if (e.target instanceof Element && e.target.closest(".schedule")) return;
+    if (current && editing === current.id && ["enter", "x", "d", "o"].includes(e.key.toLowerCase())) return;
     // A focused button handles its own Enter; a held key must not clear the whole list.
     if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
     const key = e.key.toLowerCase();
@@ -74,6 +120,7 @@ export function List({
     else if (e.repeat) return;
     else if (key === "enter" && current) accept(current);
     else if (key === "x" && current) dismiss(current);
+    else if (key === "d" && current) setEditing(current.id);
     else if (key === "o" && original) run(api.openSource(original.id));
     else if (key === "z") revert();
     else if (key === "n") onAdd("type");
@@ -111,7 +158,7 @@ export function List({
               />
               <span className="title">{t.title}</span>
               <span className="meta">
-                {[sourceLabel(t.source), dueLabel(t.due)].filter(Boolean).join(" · ")}
+                {[sourceLabel(t.source), scheduleLabel(t)].filter(Boolean).join(" · ")}
               </span>
             </li>
           ))}
@@ -153,22 +200,30 @@ export function List({
           </div>
           <aside>
             <p className="who">{[current.author || "Von dir", sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
-            {current.quote === current.title ? null : <p className="quote">„{current.quote}“</p>}
-            <div className="acts">
-              <button onClick={() => accept(current)}>
-                <kbd>↵</kbd> {current.status === "suggested" ? "Annehmen" : "Erledigt"}
-              </button>
-              {current.status === "suggested" ? (
-                <button onClick={() => dismiss(current)}>
-                  <kbd>X</kbd> Verwerfen
+            <Title key={`${current.id} ${current.title}`} todo={current} onSave={(title) => run(api.renameTodo(current.id, title))} />
+            {!current.author || current.quote === current.title ? null : <p className="quote">„{current.quote}“</p>}
+            {current.id === editing ? (
+              <Schedule key={current.id} todo={current} usual={view.remind_before} usualTime={view.remind_at} onClose={() => setEditing(undefined)} />
+            ) : (
+              <div className="acts">
+                <button onClick={() => accept(current)}>
+                  <kbd>↵</kbd> {current.status === "suggested" ? "Annehmen" : "Erledigt"}
                 </button>
-              ) : null}
-              {original ? (
-                <button onClick={() => run(api.openSource(original.id))}>
-                  <kbd>O</kbd> Original öffnen
+                {current.status === "suggested" ? (
+                  <button onClick={() => dismiss(current)}>
+                    <kbd>X</kbd> Verwerfen
+                  </button>
+                ) : null}
+                <button onClick={() => setEditing(current.id)}>
+                  <kbd>D</kbd> {scheduleLabel(current) || "Datum setzen"}
                 </button>
-              ) : null}
-            </div>
+                {original ? (
+                  <button onClick={() => run(api.openSource(original.id))}>
+                    <kbd>O</kbd> Original öffnen
+                  </button>
+                ) : null}
+              </div>
+            )}
             {current.also.map((a) => (
               <section key={a.id} className="also">
                 <p className="who">

@@ -22,6 +22,8 @@ pub struct Entry {
     /// Empty for the user's own notes.
     pub author: String,
     pub subject: String,
+    /// A series has a next date, but stands for all of them.
+    pub repeat: bool,
 }
 
 const SYSTEM: &str = "\
@@ -56,7 +58,10 @@ pub fn candidates<'a>(new: &Entry, list: &'a [Entry]) -> Vec<&'a Entry> {
     let mut near: Vec<(usize, &Entry)> = list
         .iter()
         // Two different dates are two tasks, like the report for every month.
-        .filter(|e| new.due.is_none() || e.due.is_none() || new.due == e.due)
+        .filter(|e| {
+            let series = new.repeat || e.repeat;
+            series || new.due.is_none() || e.due.is_none() || new.due == e.due
+        })
         .map(|e| (words(e).intersection(&mine).count(), e))
         .collect();
     near.sort_by_key(|(shared, e)| (std::cmp::Reverse(*shared), std::cmp::Reverse(e.id)));
@@ -98,7 +103,10 @@ fn line(e: &Entry) -> String {
         (a, "") => format!("asked by {a}"),
         (a, s) => format!("asked by {a}, subject \"{s}\""),
     };
-    let due = e.due.as_deref().unwrap_or("no date");
+    let due = match (e.repeat, e.due.as_deref()) {
+        (true, _) => "regular task",
+        (false, due) => due.unwrap_or("no date"),
+    };
     format!("{} ({due}; {from}: \"{quote}\")", e.title)
 }
 
@@ -177,6 +185,11 @@ mod tests {
         };
         assert_eq!(ids(Some("2027-01-23")), [3, 2]);
         assert_eq!(ids(None), [3, 2, 1]);
+        let series = Entry {
+            repeat: true,
+            ..entry(0, "Bericht schicken", Some("2027-05-05"))
+        };
+        assert_eq!(candidates(&series, &list).len(), 3, "a series is all dates");
     }
 
     #[test]

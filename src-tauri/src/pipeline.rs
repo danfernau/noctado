@@ -38,6 +38,9 @@ pub const TEAMS_ME: &str = "teams_me";
 /// Unix seconds; nothing older is ever read.
 pub const TEAMS_SINCE: &str = "teams_since";
 pub const MY_NAME: &str = "my_name";
+/// "HH:MM" for to-dos without a time, and minutes of the reminder before.
+pub const REMIND_AT: &str = "remind_at";
+pub const REMIND_BEFORE: &str = "remind_before";
 /// Set once the introduction was seen.
 pub const WELCOMED: &str = "welcomed";
 
@@ -340,7 +343,7 @@ impl Core {
         let known = self.db.thread_todos(m)?;
         let (system, user) = extract::prompt(m, me, &known);
         let raw = llm
-            .complete(&system, &user, &extract::schema(&known))
+            .complete(&system, &user, &extract::schema(m, &known))
             .await?;
         let mut found = extract::check(&raw, m, &known)?;
         self.find_same(llm, id, m, &mut found).await?;
@@ -366,6 +369,7 @@ impl Core {
                 quote: f.quote.clone(),
                 author: m.author.clone(),
                 subject: m.subject.clone(),
+                repeat: f.every.is_some(),
             };
             let near = same::candidates(&new, &list);
             if near.is_empty() {

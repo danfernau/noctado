@@ -29,6 +29,15 @@ Beim ersten Start erklären drei kurze Schritte (`src/Welcome.tsx`), was Nox tut
 
 Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tauri/speech/main.swift`, gebaut von `build.rs`). Auf älteren Systemen fehlt der Knopf. Audio wird nicht gespeichert. Test ohne Mikrofon: `src-tauri/binaries/speech/nox-speech file aufnahme.wav`.
 
+## Datum, Wiederholung, Erinnerung
+
+`D` setzt Datum, Uhrzeit, Wiederholung und Vorab-Erinnerung. Ein Klick in den Text rechts ändert ihn (`↵` sichert, `Esc` verwirft). Was du änderst, überschreibt das Modell nicht mehr.
+
+- **Wiederholung:** täglich, werktags, wöchentlich, monatlich, jährlich, immer im festen Rhythmus. „Erledigt“ legt den nächsten Termin an, `Z` nimmt ihn zurück. Verpasste Termine werden übersprungen. Beenden: Wiederholen auf „nie“.
+- **Erkennung:** auch aus Notizen, Mails und Chats („jeden Montag“). Das Modell findet die Stelle, `src-tauri/src/repeat.rs` liest den Rhythmus aus den echten Worten. Andere Rhythmen, z. B. alle zwei Wochen, werden nicht übernommen.
+- **Erinnerung:** nur für angenommene To-dos, zur Uhrzeit oder zur üblichen Zeit aus den Einstellungen (9:00), auf Wunsch zusätzlich vorab. Klick öffnet das To-do. Nox muss laufen, das Fenster darf zu sein. Verpasstes kommt nach Ruhezustand oder Neustart nach.
+- Kommt nichts an: Einstellungen → „Test senden“, dann Systemeinstellungen → Mitteilungen → Nox. Bei `pnpm tauri dev` laufen Mitteilungen unter „Terminal“.
+
 ## Keine doppelten To-dos
 
 - Dieselbe Mail aus zwei Quellen (Apple Mail und Outlook) zählt einmal, erkannt an ihrer Message-ID.
@@ -75,6 +84,7 @@ Alles in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/rea
 - `src-tauri/src/connectors/`: ein Modul pro Quelle
 - `src-tauri/src/extract.rs`: Prompt, Schema und Prüfung der Modellantwort
 - `src-tauri/src/same.rs`: erkennt dieselbe Aufgabe in anderen Worten
+- `src-tauri/src/remind.rs`: Mitteilungen, wenn etwas fällig ist
 - `src/`: Oberfläche, ohne Zugriff auf Netz oder Tokens
 
 ## Lizenz

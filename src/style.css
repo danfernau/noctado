@@ -21,7 +21,7 @@
 html, body, #root { height: 100%; }
 body { overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
 #root { display: flex; flex-direction: column; }
-button, input { font: inherit; color: inherit; background: none; border: 0; }
+button, input, select { font: inherit; color: inherit; background: none; border: 0; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 kbd {
   font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--slate);
@@ -63,10 +63,32 @@ li[aria-current="true"] { background: var(--select); }
 
 aside { padding: 12px 24px 12px 16px; overflow-y: auto; }
 .who { font-size: 13px; color: var(--slate); }
-.quote { margin-top: 10px; font-size: 16px; line-height: 24px; text-wrap: pretty; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.quote { margin-top: 6px; color: var(--slate); text-wrap: pretty; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .acts { margin-top: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--slate); }
 .acts button, footer button { display: inline-flex; align-items: center; gap: 6px; }
 .acts button:hover { color: var(--ink); }
+.name { margin: 6px -8px 0; padding: 4px 8px; border-radius: 8px; font-size: 16px; line-height: 24px; font-weight: 500; text-wrap: pretty; overflow-wrap: anywhere; cursor: text; user-select: text; -webkit-user-select: text; }
+.name:hover, .name:focus { background: var(--select); }
+.name:focus { outline: none; }
+.schedule { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--slate); }
+.schedule label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.schedule label > span { display: flex; align-items: center; gap: 4px; }
+.schedule label > span button { width: 20px; height: 28px; justify-content: center; font-size: 16px; }
+.schedule input, .schedule select, .schedule .field, .setup .row input, .setup select {
+  -webkit-appearance: none; appearance: none; flex: none; width: auto; height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
+  font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; text-align: right; text-align-last: right; color: var(--ink); background: var(--select);
+}
+.schedule :is(input, select, .field):hover, .setup .row :is(input, select):hover { background: var(--soft); }
+.schedule :is(input, select, .field):focus-visible, .setup .row :is(input, select):focus-visible { outline: 1.5px solid var(--primary); outline-offset: 0; }
+::-webkit-calendar-picker-indicator { display: none; }
+/* WebKit marks the part being typed and draws a focus ring around it, over the colon. */
+::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field { padding: 0 2px; border-radius: 4px; }
+::-webkit-datetime-edit-day-field:focus, ::-webkit-datetime-edit-month-field:focus, ::-webkit-datetime-edit-year-field:focus, ::-webkit-datetime-edit-hour-field:focus, ::-webkit-datetime-edit-minute-field:focus { outline: none; color: #fff; background: var(--primary-strong); }
+::-webkit-date-and-time-value { text-align: right; margin: 0; }
+.schedule div { display: flex; gap: 16px; margin-top: 8px; }
+.schedule button { display: inline-flex; align-items: center; gap: 6px; }
+.schedule button:hover { color: var(--ink); }
+.schedule .error { color: var(--danger); }
 .also { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .also div { display: flex; gap: 16px; margin-top: 6px; }
 

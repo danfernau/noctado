@@ -10,7 +10,7 @@ struct Case {
     author: String,
     #[serde(default)]
     subject: String,
-    /// "teams" for chats, with earlier lines as context.
+    /// "teams" for chats, with earlier lines as context. "typed" for the user's own notes.
     #[serde(default)]
     source: String,
     #[serde(default)]
@@ -26,6 +26,10 @@ struct Want {
     /// Any of these, lowercase, must appear in title or quote.
     any: Vec<String>,
     due: Option<String>,
+    /// "week" etc. if the task comes back.
+    repeat: Option<String>,
+    /// "HH:MM"
+    time: Option<String>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -44,6 +48,7 @@ async fn main() {
     let llm = Llm::start(server.as_ref(), model.as_ref(), 4, |_| {})
         .await
         .expect("model");
+    let (mut regular, mut rhythm_wrong, mut time_wrong) = (0, 0, 0);
     let (mut hit, mut wrong, mut missed, mut due_ok, mut dropped) = (0, 0, 0, 0, 0);
     let start = std::time::Instant::now();
 
@@ -65,12 +70,22 @@ async fn main() {
                 sent_at: sent.timestamp(),
                 bulk: false,
             };
-            let (system, user) = extract::prompt(&m, "Daniel", &[]);
+            let own = c.source == "typed";
+            let ((system, user), schema) = if own {
+                (extract::own_prompt(&m), extract::own_schema())
+            } else {
+                (extract::prompt(&m, "Daniel", &[]), extract::schema(&m, &[]))
+            };
             let raw = llm_ref
-                .complete(&system, &user, &extract::schema(&[]))
+                .complete(&system, &user, &schema)
                 .await
                 .expect("reply");
-            let found = extract::check(&raw, &m, &[]).expect("json");
+            let found = if own {
+                extract::own_check(&raw, &m)
+            } else {
+                extract::check(&raw, &m, &[])
+            };
+            let found = found.expect("json");
             (raw, m, found)
         }))
         .buffered(4)
@@ -94,6 +109,22 @@ async fn main() {
                 Some(p) => {
                     let w = open.remove(p);
                     hit += 1;
+                    let every = f.every.map(|e| e.as_str());
+                    regular += usize::from(w.repeat.is_some());
+                    if every != w.repeat.as_deref() {
+                        rhythm_wrong += 1;
+                        println!(
+                            "RHYTHMUS #{i:<2} {}: {every:?} statt {:?}, Worte {:?}",
+                            f.title, w.repeat, f.repeat
+                        );
+                    }
+                    if w.time.is_some() && f.time != w.time {
+                        time_wrong += 1;
+                        println!(
+                            "ZEIT   #{i:<2} {}: {:?} statt {:?}",
+                            f.title, f.time, w.time
+                        );
+                    }
                     if w.due == f.due {
                         due_ok += 1;
                         println!(
@@ -134,6 +165,9 @@ async fn main() {
         pct(hit, hit + missed),
         hit + missed,
         pct(due_ok, hit),
+    );
+    println!(
+        "Rhythmus falsch:    {rhythm_wrong} von {hit}, davon {regular} regelmäßig. Uhrzeit falsch: {time_wrong}"
     );
     llm.stop().await;
 }

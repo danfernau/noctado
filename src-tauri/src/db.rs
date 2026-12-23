@@ -1,12 +1,14 @@
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+use chrono::{Local, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use crate::connectors::{Batch, Message};
 use crate::error::Result;
 use crate::extract::{Existing, Found};
+use crate::repeat::{self, Every};
 use crate::same::Entry;
 
 /// Sources for what the user adds.
@@ -43,6 +45,11 @@ pub struct Todo {
     pub id: i64,
     pub title: String,
     pub due: Option<String>,
+    /// "HH:MM"
+    pub time: Option<String>,
+    pub repeat: Option<Every>,
+    /// Minutes of the reminder before, None for the usual.
+    pub before: Option<i64>,
     pub quote: String,
     pub status: String,
     pub author: String,
@@ -50,6 +57,27 @@ pub struct Todo {
     pub url: String,
     /// The same task from elsewhere, not listed on its own.
     pub also: Vec<Also>,
+}
+
+/// When a to-do is due, as the user sets it.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Schedule {
+    pub due: Option<NaiveDate>,
+    pub time: Option<String>,
+    pub repeat: Option<Every>,
+    pub before: Option<i64>,
+}
+
+/// An open to-do with a date, for the reminders.
+#[derive(Debug, Clone)]
+pub struct Due {
+    pub id: i64,
+    pub title: String,
+    pub due: String,
+    pub time: Option<String>,
+    pub before: Option<i64>,
+    /// Unix seconds; reminders up to then were shown or came too late to be of use.
+    pub quiet_until: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,6 +147,22 @@ impl Db {
             tx.execute_batch(
                 "ALTER TABLE items ADD COLUMN context TEXT;
                  PRAGMA user_version = 2;",
+            )?;
+        }
+        // repeat_from: first date of the series. follows: the done to-do this is the next one of.
+        // edited: date set by the user, the model keeps off.
+        if version < 3 {
+            tx.execute_batch(
+                "ALTER TABLE todos ADD COLUMN due_time TEXT;
+                 ALTER TABLE todos ADD COLUMN repeat TEXT;
+                 ALTER TABLE todos ADD COLUMN repeat_from TEXT;
+                 ALTER TABLE todos ADD COLUMN remind_before INTEGER;
+                 ALTER TABLE todos ADD COLUMN quiet_until INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE todos ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE todos ADD COLUMN follows INTEGER REFERENCES todos (id);
+                 CREATE UNIQUE INDEX todos_follows ON todos (follows) WHERE follows IS NOT NULL;
+                 UPDATE todos SET quiet_until = unixepoch();
+                 PRAGMA user_version = 3;",
             )?;
         }
         tx.commit()?;
@@ -244,6 +288,7 @@ impl Db {
         let mut q = conn.prepare(
             "SELECT t.id, t.title FROM todos t JOIN items i ON i.id = t.item_id
              WHERE i.source = ?1 AND i.thread_id = ?2
+               AND NOT EXISTS (SELECT 1 FROM todos n WHERE n.follows = t.id)
                AND (i.source <> 'teams' OR t.status IN ('suggested','open') OR i.sent_at > ?3)
              ORDER BY t.id DESC LIMIT 20",
         )?;
@@ -261,7 +306,7 @@ impl Db {
     pub fn entries(&self, except_item: i64) -> Result<Vec<Entry>> {
         let conn = self.conn();
         let mut q = conn.prepare(
-            "SELECT t.id, t.title, t.due, t.quote, i.author, i.subject
+            "SELECT t.id, t.title, t.due, t.quote, i.author, i.subject, t.repeat IS NOT NULL
              FROM todos t JOIN items i ON i.id = t.item_id
              WHERE t.status IN ('suggested','open') AND t.same_as IS NULL AND i.id <> ?1",
         )?;
@@ -273,6 +318,7 @@ impl Db {
                 quote: r.get(3)?,
                 author: r.get(4)?,
                 subject: r.get(5)?,
+                repeat: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -284,21 +330,19 @@ impl Db {
         let tx = conn.transaction()?;
         for f in found {
             if let Some(id) = f.existing_id {
+                // A series and a date set by the user stay as they are.
                 tx.execute(
-                    "UPDATE todos SET due = coalesce(?2, due)
+                    "UPDATE todos SET due_time = CASE WHEN due = ?2 THEN coalesce(?3, due_time) ELSE ?3 END,
+                       due = ?2, repeat = ?4, repeat_from = iif(?4 IS NULL, NULL, ?2)
                      WHERE id = (SELECT coalesce(same_as, id) FROM todos WHERE id = ?1)
-                       AND status IN ('suggested','open')",
-                    params![id, f.due],
+                       AND status IN ('suggested','open')
+                       AND ?2 IS NOT NULL AND repeat IS NULL AND NOT edited",
+                    params![id, f.due, f.time, f.every.map(Every::as_str)],
                 )?;
                 continue;
             }
-            tx.execute(
-                "INSERT INTO todos (item_id, title, due, quote, status)
-                 VALUES (?1, ?2, ?3, ?4, 'suggested')",
-                params![item_id, f.title, f.due, f.quote],
-            )?;
+            let new = insert(&tx, item_id, f, &f.quote, Status::Suggested)?;
             if let Some(other) = f.same_as {
-                let new = tx.last_insert_rowid();
                 merge(&tx, new, other)?;
             }
         }
@@ -318,9 +362,9 @@ impl Db {
             params![source, id, text, now],
         )?;
         tx.execute(
-            "INSERT INTO todos (item_id, title, quote, status)
-             VALUES (last_insert_rowid(), ?1, ?2, 'open')",
-            [text.trim_end_matches('.'), text],
+            "INSERT INTO todos (item_id, title, quote, status, quiet_until)
+             VALUES (last_insert_rowid(), ?1, ?2, 'open', ?3)",
+            params![text.trim_end_matches('.'), text, now],
         )?;
         let todo = tx.last_insert_rowid();
         tx.commit()?;
@@ -341,21 +385,27 @@ impl Db {
         // Finished before the model got to it: leave it alone.
         if let (Some(own), Some((first, more))) = (own, found.split_first()) {
             tx.execute(
-                "UPDATE todos SET due = ?2, title = CASE WHEN ?3 THEN ?4 ELSE title END
-                 WHERE id = ?1",
-                params![own, first.due, voice, first.title],
+                // Unless the user has reworded it since.
+                "UPDATE todos SET title = ?3
+                 WHERE id = ?1 AND ?2 AND title = rtrim(quote, '.')",
+                params![own, voice, first.title],
+            )?;
+            tx.execute(
+                "UPDATE todos SET due = ?2, due_time = ?3, repeat = ?4,
+                   repeat_from = iif(?4 IS NULL, NULL, ?2)
+                 WHERE id = ?1 AND NOT edited",
+                params![own, first.due, first.time, first.every.map(Every::as_str)],
             )?;
             if let Some(other) = first.same_as {
                 merge(&tx, own, other)?;
             }
             for f in more.iter().filter(|_| voice) {
-                tx.execute(
-                    "INSERT INTO todos (item_id, title, due, quote, status)
-                     SELECT ?1, ?2, ?3, body, 'open' FROM items WHERE id = ?1",
-                    params![item_id, f.title, f.due],
-                )?;
+                let note: String =
+                    tx.query_row("SELECT body FROM items WHERE id = ?1", [item_id], |r| {
+                        r.get(0)
+                    })?;
+                let new = insert(&tx, item_id, f, &note, Status::Open)?;
                 if let Some(other) = f.same_as {
-                    let new = tx.last_insert_rowid();
                     merge(&tx, new, other)?;
                 }
             }
@@ -379,10 +429,11 @@ impl Db {
     pub fn todos(&self) -> Result<Vec<Todo>> {
         let conn = self.conn();
         let mut q = conn.prepare(
-            "SELECT t.id, t.title, t.due, t.quote, t.status, i.author, i.source, i.url
+            "SELECT t.id, t.title, t.due, t.quote, t.status, i.author, i.source, i.url,
+                    t.due_time, t.repeat, t.remind_before
              FROM todos t JOIN items i ON i.id = t.item_id
              WHERE t.status IN ('suggested','open') AND t.same_as IS NULL
-             ORDER BY t.status = 'open', t.due IS NULL, t.due, t.id",
+             ORDER BY t.status = 'open', t.due IS NULL, t.due, t.due_time IS NULL, t.due_time, t.id",
         )?;
         let rows = q.query_map([], |r| {
             Ok(Todo {
@@ -394,6 +445,9 @@ impl Db {
                 author: r.get(5)?,
                 source: r.get(6)?,
                 url: r.get(7)?,
+                time: r.get(8)?,
+                repeat: every(r.get(9)?),
+                before: r.get(10)?,
                 also: Vec::new(),
             })
         })?;
@@ -437,11 +491,106 @@ impl Db {
             .optional()?)
     }
 
+    /// Finishing a regular to-do puts the next one on the list, undoing takes it back.
     pub fn set_status(&self, id: i64, status: Status) -> Result<()> {
-        self.conn().execute(
-            "UPDATE todos SET status = ?2 WHERE id = ?1",
-            params![id, status.as_str()],
+        self.set_status_on(id, status, Local::now().date_naive())
+    }
+
+    fn set_status_on(&self, id: i64, status: Status, today: NaiveDate) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        // Nobody needs a reminder for a moment that passed before they accepted the to-do.
+        tx.execute(
+            "UPDATE todos SET status = ?2, quiet_until = max(quiet_until, ?3) WHERE id = ?1",
+            params![id, status.as_str(), Utc::now().timestamp()],
         )?;
+        if status == Status::Done {
+            follow(&tx, id, today)?;
+        } else {
+            let next = tx
+                .query_row(
+                    "SELECT id FROM todos WHERE follows = ?1 AND status = 'open'",
+                    [id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
+            if let Some(next) = next {
+                // What was merged into it in the meantime moves along.
+                tx.execute(
+                    "UPDATE todos SET same_as = ?1 WHERE same_as = ?2",
+                    [id, next],
+                )?;
+                tx.execute("DELETE FROM todos WHERE id = ?1", [next])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn rename(&self, id: i64, title: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE todos SET title = ?2 WHERE id = ?1",
+            params![id, title],
+        )?;
+        Ok(())
+    }
+
+    /// The user's own date. From now on the model leaves it alone.
+    pub fn schedule(&self, id: i64, s: &Schedule) -> Result<()> {
+        let today = Local::now().date_naive();
+        let due = s.due.or(s.repeat.map(|e| repeat::first(e, today)));
+        // Without a date there is nothing to be on time for.
+        let time = due.and(s.time.as_deref());
+        // The same series with the same date keeps its start, see `Every::next`.
+        self.conn().execute(
+            "UPDATE todos SET
+               repeat_from = CASE WHEN ?4 IS NULL THEN NULL
+                 WHEN repeat = ?4 AND due = ?2 THEN repeat_from ELSE ?2 END,
+               due = ?2, due_time = ?3, repeat = ?4, remind_before = ?5,
+               edited = 1, quiet_until = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                due.map(|d| d.to_string()),
+                time,
+                s.repeat.map(Every::as_str),
+                s.before,
+                Utc::now().timestamp()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn due(&self) -> Result<Vec<Due>> {
+        let conn = self.conn();
+        let mut q = conn.prepare(
+            "SELECT id, title, due, due_time, remind_before, quiet_until FROM todos
+             WHERE status = 'open' AND same_as IS NULL AND due IS NOT NULL
+             ORDER BY due, due_time",
+        )?;
+        let rows = q.query_map([], |r| {
+            Ok(Due {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                due: r.get(2)?,
+                time: r.get(3)?,
+                before: r.get(4)?,
+                quiet_until: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn reminded(&self, ids: &[i64], now: i64) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in ids {
+            tx.execute(
+                "UPDATE todos SET quiet_until = ?2 WHERE id = ?1",
+                [*id, now],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -481,6 +630,63 @@ impl Db {
     }
 }
 
+fn every(column: Option<String>) -> Option<Every> {
+    column.as_deref().and_then(Every::parse)
+}
+
+fn insert(
+    tx: &Transaction,
+    item: i64,
+    f: &Found,
+    quote: &str,
+    status: Status,
+) -> rusqlite::Result<i64> {
+    tx.execute(
+        "INSERT INTO todos (item_id, title, due, due_time, repeat, repeat_from, quote, status, quiet_until)
+         VALUES (?1, ?2, ?3, ?4, ?5, iif(?5 IS NULL, NULL, ?3), ?6, ?7, ?8)",
+        params![
+            item,
+            f.title,
+            f.due,
+            f.time,
+            f.every.map(Every::as_str),
+            quote,
+            status.as_str(),
+            Utc::now().timestamp()
+        ],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// Puts the next one of a finished regular to-do on the list, once.
+fn follow(tx: &Transaction, id: i64, today: NaiveDate) -> Result<()> {
+    let series = tx
+        .query_row(
+            "SELECT repeat, repeat_from, due FROM todos t
+             WHERE id = ?1 AND repeat IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM todos n WHERE n.follows = t.id)",
+            [id],
+            |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+        )
+        .optional()?;
+    let Some((rhythm, start, due)) = series else {
+        return Ok(());
+    };
+    let (Some(every), Ok(start), Ok(due)) = (every(rhythm), start.parse(), due.parse()) else {
+        return Ok(());
+    };
+    if let Some(next) = every.next(start, due, today) {
+        tx.execute(
+            "INSERT INTO todos (item_id, title, due, due_time, repeat, repeat_from, remind_before,
+                                quote, status, edited, follows, quiet_until)
+             SELECT item_id, title, ?2, due_time, repeat, repeat_from, remind_before,
+                    quote, 'open', edited, id, ?3 FROM todos WHERE id = ?1",
+            params![id, next.to_string(), Utc::now().timestamp()],
+        )?;
+    }
+    Ok(())
+}
+
 /// Keeps one of two to-dos for the same task on the list and hangs the other below it.
 /// What is already there stays, except that the user's own note takes in a suggestion.
 fn merge(tx: &Transaction, new: i64, other: i64) -> rusqlite::Result<()> {
@@ -506,8 +712,12 @@ fn merge(tx: &Transaction, new: i64, other: i64) -> rusqlite::Result<()> {
         "UPDATE todos SET same_as = ?1 WHERE id = ?2 OR same_as = ?2",
         [keep, hide],
     )?;
+    // A date or rhythm only the other one has is kept, unless the user decided.
     tx.execute(
-        "UPDATE todos SET due = coalesce(due, (SELECT due FROM todos WHERE id = ?2)) WHERE id = ?1",
+        "UPDATE todos SET (due, due_time, repeat, repeat_from) =
+           (SELECT due, due_time, repeat, repeat_from FROM todos WHERE id = ?2)
+         WHERE id = ?1 AND NOT edited AND repeat IS NULL
+           AND (due IS NULL OR (SELECT repeat FROM todos WHERE id = ?2) IS NOT NULL)",
         [keep, hide],
     )?;
     Ok(())
@@ -545,7 +755,7 @@ mod tests {
             due: due.map(Into::into),
             quote: "Bitte schicken".into(),
             existing_id,
-            same_as: None,
+            ..Default::default()
         }
     }
 
@@ -800,6 +1010,183 @@ mod tests {
             db.failed(id).unwrap();
         }
         assert!(db.next_pending().unwrap().is_none());
+    }
+
+    /// A regular to-do, accepted.
+    fn series(db: &Db, every: Every, due: &str) -> i64 {
+        db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
+        let (id, _) = db.next_pending().unwrap().unwrap();
+        let f = Found {
+            every: Some(every),
+            time: Some("14:00".into()),
+            ..found("A", Some(due), None)
+        };
+        db.finish(id, &[f]).unwrap();
+        let todo = db.todos().unwrap()[0].id;
+        db.set_status(todo, Status::Open).unwrap();
+        todo
+    }
+    fn day(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn done_brings_the_next_one_and_undo_takes_it_back() {
+        let db = Db::memory();
+        let first = series(&db, Every::Month, "2027-01-31");
+        let today = day("2027-01-30");
+        db.set_status_on(first, Status::Done, today).unwrap();
+        db.set_status_on(first, Status::Done, today).unwrap();
+        let todos = db.todos().unwrap();
+        assert_eq!(todos.len(), 1, "twice done is one next");
+        assert_eq!(todos[0].due.as_deref(), Some("2027-02-28"));
+        assert_eq!(todos[0].time.as_deref(), Some("14:00"));
+        assert_eq!(todos[0].status, "open");
+
+        db.set_status_on(todos[0].id, Status::Done, today).unwrap();
+        assert_eq!(db.todos().unwrap()[0].due.as_deref(), Some("2027-03-31"));
+        db.set_status_on(todos[0].id, Status::Open, today).unwrap();
+        db.set_status_on(first, Status::Open, today).unwrap();
+        let todos = db.todos().unwrap();
+        assert_eq!((todos.len(), todos[0].id), (1, first));
+    }
+
+    #[test]
+    fn a_mail_about_a_series_changes_and_adds_nothing() {
+        let db = Db::memory();
+        let first = series(&db, Every::Week, "2026-12-28");
+        db.set_status_on(first, Status::Done, day("2026-12-28"))
+            .unwrap();
+        let known = db.thread_todos(&msg("2", 2)).unwrap();
+        assert_eq!(known.len(), 1, "only the current one");
+        let next = known[0].id;
+        db.store("c", &batch(vec![msg("2", 2)], "b")).unwrap();
+        let (item, _) = db.next_pending().unwrap().unwrap();
+        db.finish(item, &[found("A", Some("2026-12-30"), Some(next))])
+            .unwrap();
+        let todos = db.todos().unwrap();
+        assert_eq!(
+            (todos.len(), todos[0].due.as_deref()),
+            (1, Some("2027-01-04"))
+        );
+        assert!(db.entries(0).unwrap()[0].repeat);
+
+        // Undo while something hangs below the next one.
+        db.add("note", TYPED, 5).unwrap();
+        let (own, _) = db.next_pending().unwrap().unwrap();
+        db.refine(own, false, &[same("note", None, next)]).unwrap();
+        db.set_status(first, Status::Open).unwrap();
+        let todos = db.todos().unwrap();
+        assert_eq!((todos.len(), todos[0].also.len()), (1, 1));
+    }
+
+    #[test]
+    fn the_users_date_wins_over_the_model() {
+        let db = Db::memory();
+        let todo = db.add("Mama morgen anrufen", TYPED, 100).unwrap();
+        let mine = Schedule {
+            due: Some(day("2027-01-05")),
+            time: Some("18:00".into()),
+            before: Some(60),
+            ..Default::default()
+        };
+        db.schedule(todo, &mine).unwrap();
+        let (item, _) = db.next_pending().unwrap().unwrap();
+        db.refine(item, false, &[found("x", Some("2026-12-23"), None)])
+            .unwrap();
+        db.finish(item, &[found("x", Some("2026-12-24"), Some(todo))])
+            .unwrap();
+        let t = &db.todos().unwrap()[0];
+        assert_eq!(t.due.as_deref(), Some("2027-01-05"));
+        assert_eq!((t.time.as_deref(), t.before), (Some("18:00"), Some(60)));
+
+        // Cleared is the user's decision as well, and takes the time along.
+        let none = Schedule {
+            time: Some("18:00".into()),
+            ..Default::default()
+        };
+        db.schedule(todo, &none).unwrap();
+        let t = &db.todos().unwrap()[0];
+        assert_eq!((&t.due, &t.time), (&None, &None));
+        assert!(db.due().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_users_wording_wins_over_the_model() {
+        let db = Db::memory();
+        let todo = db.add("ich muss einkaufen.", VOICE, 1).unwrap();
+        db.rename(todo, "Milch holen").unwrap();
+        let (item, _) = db.next_pending().unwrap().unwrap();
+        db.refine(item, true, &[found("Einkaufen", Some("2026-12-23"), None)])
+            .unwrap();
+        let t = &db.todos().unwrap()[0];
+        assert_eq!(
+            (&t.title[..], t.due.as_deref()),
+            ("Milch holen", Some("2026-12-23"))
+        );
+    }
+
+    #[test]
+    fn ending_a_series_and_keeping_its_start() {
+        let db = Db::memory();
+        let first = series(&db, Every::Month, "2027-01-31");
+        db.set_status_on(first, Status::Done, day("2027-01-31"))
+            .unwrap();
+        let next = db.todos().unwrap()[0].id;
+        let mut s = Schedule {
+            due: Some(day("2027-02-28")),
+            repeat: Some(Every::Month),
+            ..Default::default()
+        };
+        // Only the time changed: March has 31 days again.
+        db.schedule(next, &s).unwrap();
+        db.set_status_on(next, Status::Done, day("2027-02-28"))
+            .unwrap();
+        let t = db.todos().unwrap().remove(0);
+        assert_eq!(t.due.as_deref(), Some("2027-03-31"));
+        s.repeat = None;
+        db.schedule(t.id, &s).unwrap();
+        db.set_status(t.id, Status::Done).unwrap();
+        assert!(db.todos().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_accepted_todos_remind_and_only_once() {
+        let db = Db::memory();
+        db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
+        let (id, _) = db.next_pending().unwrap().unwrap();
+        db.finish(id, &[found("A", Some("2027-01-05"), None)])
+            .unwrap();
+        assert!(db.due().unwrap().is_empty(), "still a suggestion");
+        let todo = db.todos().unwrap()[0].id;
+        db.set_status(todo, Status::Open).unwrap();
+        assert!(
+            db.due().unwrap()[0].quiet_until > 0,
+            "nothing from the past"
+        );
+        let later = Utc::now().timestamp() + 1000;
+        db.reminded(&[todo], later).unwrap();
+        assert_eq!(db.due().unwrap()[0].quiet_until, later);
+    }
+
+    #[test]
+    fn a_regular_request_makes_the_known_todo_regular() {
+        let db = Db::memory();
+        db.store("c", &batch(vec![msg("1", 1), msg("2", 2)], "a"))
+            .unwrap();
+        let (id, _) = db.next_pending().unwrap().unwrap();
+        db.finish(id, &[found("A", Some("2026-12-23"), None)])
+            .unwrap();
+        let first = db.todos().unwrap()[0].id;
+        let (id, _) = db.next_pending().unwrap().unwrap();
+        let weekly = Found {
+            every: Some(Every::Week),
+            ..same("A", Some("2026-12-28"), first)
+        };
+        db.finish(id, &[weekly]).unwrap();
+        let t = &db.todos().unwrap()[0];
+        assert_eq!((t.id, t.repeat), (first, Some(Every::Week)));
+        assert_eq!(t.due.as_deref(), Some("2026-12-28"));
     }
 
     #[test]

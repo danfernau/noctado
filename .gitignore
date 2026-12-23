@@ -10,3 +10,4 @@ eval/*
 !eval/synthetic.jsonl
 !eval/duplicates-*.json
 !eval/chats-*.jsonl
+!eval/repeat-*.jsonl

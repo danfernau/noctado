@@ -1,3 +1,5 @@
+import type { Every, Schedule } from "./api";
+
 const DAY = 86_400_000;
 
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -14,6 +16,34 @@ export function dueLabel(due: string | null, now = new Date()): string {
   if (days === 1) return "Morgen";
   if (days < 7) return date.toLocaleDateString("de", { weekday: "short" });
   return date.toLocaleDateString("de", { day: "numeric", month: "short" });
+}
+
+/** Day as "YYYY-MM-DD" where the user is, not in UTC. */
+export const isoDay = (d: Date) =>
+  [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+
+export const REPEATS: { every: Every; label: string }[] = [
+  { every: "day", label: "täglich" },
+  { every: "workday", label: "werktags" },
+  { every: "week", label: "wöchentlich" },
+  { every: "month", label: "monatlich" },
+  { every: "year", label: "jährlich" },
+];
+
+export const LEADS = [
+  { minutes: 0, label: "keine" },
+  { minutes: 10, label: "10 min vorher" },
+  { minutes: 60, label: "1 h vorher" },
+  { minutes: 1440, label: "1 Tag vorher" },
+  { minutes: 10_080, label: "1 Woche vorher" },
+];
+
+/** "Morgen 14:00, wöchentlich"; empty without a date. */
+export function scheduleLabel(s: Pick<Schedule, "due" | "time" | "repeat">, now = new Date()): string {
+  if (!s.due) return "";
+  const day = [dueLabel(s.due, now), s.time].filter(Boolean).join(" ");
+  const repeat = REPEATS.find((r) => r.every === s.repeat)?.label;
+  return repeat ? `${day}, ${repeat}` : day;
 }
 
 export function agoLabel(unix: number, now = Date.now()): string {

@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { api, type Microsoft, type View } from "./api";
-import { gb } from "./format";
+import { LEADS, gb } from "./format";
 
 function Row(p: { name: string; note: string; ok?: boolean; error?: string | null; children?: ReactNode }) {
   return (
@@ -89,6 +89,48 @@ function MicrosoftSource(p: {
   );
 }
 
+function Reminders({ view }: { view: View }) {
+  const [error, setError] = useState<string>();
+  const run = (action: Promise<unknown>) => {
+    setError(undefined);
+    action.catch((e) => setError(String(e)));
+  };
+  return (
+    <section>
+      <h1>Erinnerungen</h1>
+      <Row name="Uhrzeit" note="Für To-dos, die nur einen Tag haben.">
+        <input
+          type="time"
+          aria-label="Übliche Uhrzeit"
+          defaultValue={view.remind_at}
+          onChange={(e) => {
+            if (e.target.value) run(api.setReminders(e.target.value, view.remind_before));
+          }}
+        />
+      </Row>
+      <Row name="Vorab" note="Zusätzlich zur Erinnerung, wenn es fällig ist. Stunden und Minuten nur bei To-dos mit Uhrzeit.">
+        <select
+          aria-label="Übliche Vorab-Erinnerung"
+          value={view.remind_before}
+          onChange={(e) => run(api.setReminders(view.remind_at, Number(e.target.value)))}
+        >
+          {LEADS.map((l) => (
+            <option key={l.minutes} value={l.minutes}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row name="Ausprobieren" note="Kommt nichts an: Systemeinstellungen → Mitteilungen → Nox." error={error}>
+        <button className="link" onClick={() => run(api.testReminder())}>
+          Test senden
+        </button>
+      </Row>
+      <p>Nox erinnert, solange es läuft, auch bei geschlossenem Fenster. Nach dem Beenden erst beim nächsten Start.</p>
+    </section>
+  );
+}
+
 export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => void; onWelcome: () => void }) {
   const { live } = view;
   const [asking, setAsking] = useState(false);
@@ -162,6 +204,8 @@ export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => v
           </div>
         ) : null}
       </section>
+
+      <Reminders view={view} />
 
       <div className="done">
         <button className="link" onClick={onDone}>
