@@ -5,8 +5,8 @@
   <key>LSAppNapIsDisabled</key>
   <true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Nox liest neue Mails aus Apple Mail, um To-dos vorzuschlagen. Die Inhalte bleiben auf diesem Mac.</string>
+  <string>Noctado liest neue Mails aus Apple Mail, um To-dos vorzuschlagen. Die Inhalte bleiben auf diesem Mac.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Nox hört zu, solange du ein To-do einsprichst. Die Aufnahme wird auf diesem Mac in Text verwandelt und nicht gespeichert.</string>
+  <string>Noctado hört zu, solange du ein To-do einsprichst. Die Aufnahme wird auf diesem Mac in Text verwandelt und nicht gespeichert.</string>
 </dict>
 </plist>

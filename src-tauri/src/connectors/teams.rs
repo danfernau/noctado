@@ -32,7 +32,7 @@ struct Page<T> {
     next: Option<String>,
 }
 
-/// A chat with something in it that Nox has not read.
+/// A chat with something in it that Noctado has not read.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {

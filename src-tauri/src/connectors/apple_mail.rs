@@ -109,7 +109,7 @@ impl AppleMail {
             });
         }
         serde_json::from_slice::<Option<T>>(&out.stdout)?.ok_or_else(|| {
-            Error::other("Apple Mail ist geschlossen. Nox liest weiter, sobald es offen ist.")
+            Error::other("Apple Mail ist geschlossen. Noctado liest weiter, sobald es offen ist.")
         })
     }
 }
@@ -200,7 +200,7 @@ mod tests {
 
     /// Stands in for osascript.
     fn fake(script: &str) -> AppleMail {
-        let path = std::env::temp_dir().join(format!("nox-osa-{}", rand::random::<u64>()));
+        let path = std::env::temp_dir().join(format!("noctado-osa-{}", rand::random::<u64>()));
         std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
         AppleMail { osascript: path }

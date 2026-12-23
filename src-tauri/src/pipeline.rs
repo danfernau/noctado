@@ -46,6 +46,8 @@ pub const REMIND_AT: &str = "remind_at";
 pub const REMIND_BEFORE: &str = "remind_before";
 /// Set once the introduction was seen.
 pub const WELCOMED: &str = "welcomed";
+/// Set across the restart that ends an update.
+pub const UPDATED: &str = "updated";
 
 /// What the UI shows besides to-dos. Lost on restart, on purpose.
 #[derive(Default, Clone, Serialize)]
@@ -62,6 +64,10 @@ pub struct Live {
     pub error: Option<String>,
     /// Unix seconds of the last complete check.
     pub checked_at: Option<i64>,
+    /// A newer version that can be installed.
+    pub update: Option<String>,
+    pub updating: bool,
+    pub update_error: Option<String>,
 }
 
 pub struct Core {
@@ -82,7 +88,7 @@ pub struct Core {
 impl Core {
     pub fn new(data: &Path, server: PathBuf, changed: Box<dyn Fn() + Send + Sync>) -> Result<Self> {
         Ok(Self {
-            db: Db::open(&data.join("nox.db"))?,
+            db: Db::open(&data.join("noctado.db"))?,
             models: data.join("models"),
             server,
             pidfile: data.join("llama.pid"),
@@ -477,12 +483,12 @@ mod tests {
     use super::*;
 
     /// One task three times: by mail, as a reminder, as the user's own note.
-    /// NOX_DATA_DIR=<folder with models/> cargo test --lib real_model -- --ignored --nocapture
+    /// NOCTADO_DATA_DIR=<folder with models/> cargo test --lib real_model -- --ignored --nocapture
     #[tokio::test]
     #[ignore = "needs the model"]
     async fn real_model_merges_the_same_task() {
-        let source = PathBuf::from(std::env::var("NOX_DATA_DIR").unwrap());
-        let data = std::env::temp_dir().join(format!("nox-same-{}", rand::random::<u64>()));
+        let source = PathBuf::from(std::env::var("NOCTADO_DATA_DIR").unwrap());
+        let data = std::env::temp_dir().join(format!("noctado-same-{}", rand::random::<u64>()));
         std::fs::create_dir_all(&data).unwrap();
         let server = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/llama/llama-server");
         let mut core = Core::new(&data, server, Box::new(|| {})).unwrap();
@@ -537,12 +543,12 @@ mod tests {
     }
 
     /// A request, the promise and the delivery; then the user's own request and its answer.
-    /// NOX_DATA_DIR=<folder with models/> cargo test --lib real_model_follows -- --ignored
+    /// NOCTADO_DATA_DIR=<folder with models/> cargo test --lib real_model_follows -- --ignored
     #[tokio::test]
     #[ignore = "needs the model"]
     async fn real_model_follows_a_conversation() {
-        let source = PathBuf::from(std::env::var("NOX_DATA_DIR").unwrap());
-        let data = std::env::temp_dir().join(format!("nox-talk-{}", rand::random::<u64>()));
+        let source = PathBuf::from(std::env::var("NOCTADO_DATA_DIR").unwrap());
+        let data = std::env::temp_dir().join(format!("noctado-talk-{}", rand::random::<u64>()));
         std::fs::create_dir_all(&data).unwrap();
         let server = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/llama/llama-server");
         let mut core = Core::new(&data, server, Box::new(|| {})).unwrap();

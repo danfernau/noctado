@@ -248,9 +248,13 @@ async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String> {
         let (status, text) = match &answer {
             None => ("404 Not Found", "Nicht gefunden."),
             Some(Ok(_)) => ("200 OK", "Angemeldet. Du kannst dieses Fenster schließen."),
-            Some(Err(_)) => ("200 OK", "Anmeldung nicht möglich. Details stehen in Nox."),
+            Some(Err(_)) => (
+                "200 OK",
+                "Anmeldung nicht möglich. Details stehen in Noctado.",
+            ),
         };
-        let page = format!("<!doctype html><meta charset=utf-8><title>Nox</title><p>{text}</p>");
+        let page =
+            format!("<!doctype html><meta charset=utf-8><title>Noctado</title><p>{text}</p>");
         let head = format!(
             "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\n\
              content-length: {}\r\nconnection: close\r\n\r\n",

@@ -110,7 +110,7 @@ mod tests {
         size: 11,
     };
     fn dir() -> PathBuf {
-        std::env::temp_dir().join(format!("nox-model-{}", rand::random::<u64>()))
+        std::env::temp_dir().join(format!("noctado-model-{}", rand::random::<u64>()))
     }
 
     #[tokio::test]

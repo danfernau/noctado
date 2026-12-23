@@ -4,6 +4,7 @@ pub mod error;
 pub mod extract;
 pub mod history;
 mod keychain;
+mod legacy;
 pub mod llm;
 pub mod model;
 pub mod outgoing;
@@ -15,6 +16,7 @@ pub mod settle;
 mod speech;
 #[cfg(test)]
 mod testserver;
+mod update;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,7 +41,7 @@ use pipeline::{
 };
 use speech::Speech;
 
-type Nox<'a> = State<'a, Arc<Core>>;
+type Noctado<'a> = State<'a, Arc<Core>>;
 
 #[derive(Serialize)]
 struct View {
@@ -57,11 +59,14 @@ struct View {
     welcome: bool,
     remind_at: String,
     remind_before: i64,
+    version: String,
+    /// Whether this build looks for newer ones.
+    updates: bool,
     live: Live,
 }
 
 #[tauri::command]
-fn view(core: Nox, speech: State<Speech>) -> Result<View> {
+fn view(app: AppHandle, core: Noctado, speech: State<Speech>) -> Result<View> {
     let remind = remind::Defaults::load(&core)?;
     Ok(View {
         todos: core.db.todos()?,
@@ -77,19 +82,21 @@ fn view(core: Nox, speech: State<Speech>) -> Result<View> {
         welcome: core.db.get(WELCOMED)?.is_none(),
         remind_at: remind.at.format("%H:%M").to_string(),
         remind_before: remind.before,
+        version: app.package_info().version.to_string(),
+        updates: update::enabled(&app),
         live: core.live(),
     })
 }
 
 #[tauri::command]
-fn set_status(core: Nox, id: i64, status: Status) -> Result<()> {
+fn set_status(core: Noctado, id: i64, status: Status) -> Result<()> {
     core.db.set_status(id, status)?;
     core.changed();
     Ok(())
 }
 
 #[tauri::command]
-fn rename_todo(core: Nox, id: i64, title: String) -> Result<()> {
+fn rename_todo(core: Noctado, id: i64, title: String) -> Result<()> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() {
         return Err(Error::other("Kein Text."));
@@ -100,7 +107,7 @@ fn rename_todo(core: Nox, id: i64, title: String) -> Result<()> {
 }
 
 #[tauri::command]
-fn set_schedule(core: Nox, id: i64, schedule: Schedule) -> Result<()> {
+fn set_schedule(core: Noctado, id: i64, schedule: Schedule) -> Result<()> {
     if let Some(time) = &schedule.time {
         remind::check_time(time)?;
     }
@@ -112,7 +119,7 @@ fn set_schedule(core: Nox, id: i64, schedule: Schedule) -> Result<()> {
 
 /// The usual time and lead for to-dos without their own.
 #[tauri::command]
-fn set_reminders(core: Nox, at: String, before: i64) -> Result<()> {
+fn set_reminders(core: Noctado, at: String, before: i64) -> Result<()> {
     remind::check_time(&at)?;
     remind::check_before(before)?;
     core.db.set(REMIND_AT, Some(&at))?;
@@ -128,7 +135,7 @@ fn test_reminder(app: AppHandle) -> Result<()> {
         &app,
         remind::Note {
             id: None,
-            title: "Nox erinnert dich".into(),
+            title: "Noctado erinnert dich".into(),
             body: "So sieht eine Erinnerung aus.".into(),
         },
     )
@@ -147,28 +154,28 @@ fn notify(app: &AppHandle, note: remind::Note) -> Result<()> {
 }
 
 #[tauri::command]
-fn decline_done(core: Nox, id: i64, no: bool) -> Result<()> {
+fn decline_done(core: Noctado, id: i64, no: bool) -> Result<()> {
     core.db.decline(id, no)?;
     core.changed();
     Ok(())
 }
 
 #[tauri::command]
-fn postpone(core: Nox, id: i64, due: Option<chrono::NaiveDate>) -> Result<()> {
+fn postpone(core: Noctado, id: i64, due: Option<chrono::NaiveDate>) -> Result<()> {
     core.db.postpone(id, due)?;
     core.changed();
     Ok(())
 }
 
 #[tauri::command]
-fn reopen_todo(core: Nox, id: i64) -> Result<()> {
+fn reopen_todo(core: Noctado, id: i64) -> Result<()> {
     core.db.reopen(id)?;
     core.changed();
     Ok(())
 }
 
 #[tauri::command]
-fn past_todos(core: Nox, query: String) -> Result<Vec<Past>> {
+fn past_todos(core: Noctado, query: String) -> Result<Vec<Past>> {
     core.db.past(&query)
 }
 
@@ -179,7 +186,7 @@ struct Log {
 }
 
 #[tauri::command]
-fn read_log(core: Nox, query: String) -> Result<Log> {
+fn read_log(core: Noctado, query: String) -> Result<Log> {
     Ok(Log {
         messages: core.db.read_log(&query)?,
         quality: core.db.quality()?,
@@ -187,7 +194,7 @@ fn read_log(core: Nox, query: String) -> Result<Log> {
 }
 
 #[tauri::command]
-fn failures_seen(core: Nox) -> Result<()> {
+fn failures_seen(core: Noctado) -> Result<()> {
     if core.db.count_failed()? > 0 {
         core.db.failures_seen()?;
         core.changed();
@@ -197,14 +204,14 @@ fn failures_seen(core: Nox) -> Result<()> {
 
 /// Returns the id of the new to-do.
 #[tauri::command]
-fn todo_from_message(core: Nox, id: i64) -> Result<i64> {
+fn todo_from_message(core: Noctado, id: i64) -> Result<i64> {
     let todo = core.db.add_from(id)?;
     core.changed();
     Ok(todo)
 }
 
 #[tauri::command]
-fn retry_message(core: Nox, id: i64) -> Result<()> {
+fn retry_message(core: Noctado, id: i64) -> Result<()> {
     core.db.retry(id)?;
     core.changed();
     core.wake.notify_one();
@@ -212,7 +219,7 @@ fn retry_message(core: Nox, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-fn open_message(core: Nox, id: i64) -> Result<()> {
+fn open_message(core: Noctado, id: i64) -> Result<()> {
     match core.db.url_of_message(id)? {
         Some(url) => open_link(&url),
         None => Ok(()),
@@ -220,7 +227,7 @@ fn open_message(core: Nox, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-fn split_todo(core: Nox, id: i64) -> Result<()> {
+fn split_todo(core: Noctado, id: i64) -> Result<()> {
     core.db.split(id)?;
     core.changed();
     Ok(())
@@ -228,7 +235,7 @@ fn split_todo(core: Nox, id: i64) -> Result<()> {
 
 /// Returns the id of the new to-do.
 #[tauri::command]
-fn add_todo(core: Nox, text: String, voice: bool) -> Result<i64> {
+fn add_todo(core: Noctado, text: String, voice: bool) -> Result<i64> {
     let text = text.trim();
     if text.is_empty() {
         return Err(Error::other("Kein Text."));
@@ -257,19 +264,31 @@ async fn speech_cancel(speech: State<'_, Speech>) -> Result<()> {
 }
 
 #[tauri::command]
-fn welcomed(core: Nox) -> Result<()> {
+fn welcomed(core: Noctado) -> Result<()> {
     core.db.set(WELCOMED, Some("yes"))?;
     core.changed();
     Ok(())
 }
 
 #[tauri::command]
-fn check_now(core: Nox) {
+fn check_now(core: Noctado) {
     core.wake.notify_one();
 }
 
 #[tauri::command]
-fn open_source(core: Nox, id: i64) -> Result<()> {
+async fn check_update(app: AppHandle, core: Noctado<'_>) -> Result<()> {
+    update::check(&app, &core).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, core: Noctado<'_>) -> Result<()> {
+    update::install(&app, &core).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_source(core: Noctado, id: i64) -> Result<()> {
     match core.db.url_of(id)? {
         Some(url) => open_link(&url),
         None => Ok(()),
@@ -277,7 +296,7 @@ fn open_source(core: Nox, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-async fn download_model(core: Nox<'_>) -> Result<()> {
+async fn download_model(core: Noctado<'_>) -> Result<()> {
     if core.live().downloading.is_some() {
         return Ok(());
     }
@@ -299,7 +318,7 @@ async fn download_model(core: Nox<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn connect_outlook(core: Nox<'_>, client_id: String) -> Result<()> {
+async fn connect_outlook(core: Noctado<'_>, client_id: String) -> Result<()> {
     if core.live().connecting.is_some() {
         return Ok(());
     }
@@ -331,7 +350,7 @@ async fn login_outlook(core: &Core, client_id: &str) -> Result<()> {
 }
 
 #[tauri::command]
-async fn connect_teams(core: Nox<'_>, client_id: String) -> Result<()> {
+async fn connect_teams(core: Noctado<'_>, client_id: String) -> Result<()> {
     if core.live().connecting.is_some() {
         return Ok(());
     }
@@ -371,12 +390,12 @@ async fn login(core: &Core, access: &'static Access, client_id: &str) -> Result<
 }
 
 #[tauri::command]
-fn cancel_login(core: Nox) {
+fn cancel_login(core: Noctado) {
     core.cancel.notify_waiters();
 }
 
 #[tauri::command]
-async fn disconnect_outlook(core: Nox<'_>) -> Result<()> {
+async fn disconnect_outlook(core: Noctado<'_>) -> Result<()> {
     *core.outlook.lock().await = None;
     keychain::clear("outlook")?;
     core.db.set(ACCOUNT, None)?;
@@ -387,7 +406,7 @@ async fn disconnect_outlook(core: Nox<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn disconnect_teams(core: Nox<'_>) -> Result<()> {
+async fn disconnect_teams(core: Noctado<'_>) -> Result<()> {
     *core.teams.lock().await = None;
     keychain::clear(teams::SOURCE)?;
     core.db.set(TEAMS, None)?;
@@ -398,7 +417,7 @@ async fn disconnect_teams(core: Nox<'_>) -> Result<()> {
 
 /// macOS asks the user on the first call, so this can take a while.
 #[tauri::command]
-async fn connect_mail(core: Nox<'_>) -> Result<()> {
+async fn connect_mail(core: Noctado<'_>) -> Result<()> {
     let name = core.mail.name().await?;
     if !name.is_empty() {
         core.db.set(MY_NAME, Some(&name))?;
@@ -410,7 +429,7 @@ async fn connect_mail(core: Nox<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-fn disconnect_mail(core: Nox) -> Result<()> {
+fn disconnect_mail(core: Noctado) -> Result<()> {
     core.db.set(MAIL, None)?;
     core.db.set(MAIL_CURSOR, None)?;
     core.update(|l| l.mail_error = None);
@@ -450,13 +469,13 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         auto_on,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Nox beenden", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Noctado beenden", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&new, &check, &setup, &auto, &line, &quit])?;
 
-    TrayIconBuilder::with_id("nox")
+    TrayIconBuilder::with_id("noctado")
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .tooltip("Nox")
+        .tooltip("Noctado")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -523,6 +542,8 @@ pub fn run() {
             retry_message,
             open_message,
             check_now,
+            check_update,
+            install_update,
             welcomed,
             open_source,
             download_model,
@@ -541,15 +562,19 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             tray(&handle)?;
-            // NOX_DATA_DIR keeps development and tests away from real data.
-            let data = match std::env::var_os("NOX_DATA_DIR") {
+            // NOCTADO_DATA_DIR keeps development and tests away from real data.
+            let data = match std::env::var_os("NOCTADO_DATA_DIR") {
                 Some(dir) => dir.into(),
-                None => app.path().app_data_dir()?,
+                None => {
+                    let data = app.path().app_data_dir()?;
+                    legacy::import(&data.with_file_name(legacy::ID), &data)?;
+                    data
+                }
             };
             std::fs::create_dir_all(&data)?;
             let server = app.path().resource_dir()?.join("llama/llama-server");
             let ears = handle.clone();
-            let helper = app.path().resource_dir()?.join("speech/nox-speech");
+            let helper = app.path().resource_dir()?.join("speech/noctado-speech");
             app.manage(Speech::new(helper, move |heard| {
                 let _ = ears.emit("speech", heard);
             }));
@@ -560,7 +585,7 @@ pub fn run() {
                 Box::new(move || {
                     let _ = ui.emit("changed", ());
                     if let (Some(core), Some(tray)) =
-                        (ui.try_state::<Arc<Core>>(), ui.tray_by_id("nox"))
+                        (ui.try_state::<Arc<Core>>(), ui.tray_by_id("noctado"))
                     {
                         let n = core.db.count_undecided().unwrap_or(0);
                         let _ = tray.set_title((n > 0).then(|| n.to_string()));
@@ -585,6 +610,10 @@ pub fn run() {
             })?;
             let (app_, core_) = (handle.clone(), core.clone());
             tauri::async_runtime::spawn(remind::run(core_, move |note| notify(&app_, note)));
+            if update::enabled(&handle) {
+                handle.plugin(tauri_plugin_updater::Builder::new().build())?;
+                tauri::async_runtime::spawn(update::run(handle.clone(), core.clone()));
+            }
             tauri::async_runtime::spawn(async move { core.run().await });
             // Logout or `kill`: leave through RunEvent::Exit, so the model process stops too.
             let quit = handle.clone();
@@ -596,7 +625,8 @@ pub fn run() {
                 }
             });
 
-            if std::env::args().any(|a| a == "--hidden") {
+            let updated = update::just_updated(&handle);
+            if !updated && std::env::args().any(|a| a == "--hidden") {
                 app.set_activation_policy(ActivationPolicy::Accessory);
             } else {
                 show(&handle);
@@ -604,7 +634,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps Nox running in the menu bar.
+            // Closing the window keeps Noctado running in the menu bar.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 // Never keep listening without a visible window.
@@ -617,7 +647,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Nox konnte nicht starten");
+        .expect("Noctado konnte nicht starten");
 
     app.run(|app, event| match event {
         RunEvent::Reopen { .. } => show(app),

@@ -320,6 +320,10 @@ function Footer(p: {
           ? `Liest ${waiting} ${waiting === 1 ? "Nachricht" : "Nachrichten"} …`
           : failed > 0
             ? `${failed} ${failed === 1 ? "Nachricht" : "Nachrichten"} nicht lesbar.`
+          : live.update_error
+            ? live.update_error
+          : live.update
+            ? live.updating ? `Noctado ${live.update} wird geladen …` : `Noctado ${live.update} ist da.`
           : live.checked_at
             ? `Läuft lokal. Zuletzt geprüft ${agoLabel(live.checked_at)}`
             : "Läuft lokal."));
@@ -334,6 +338,8 @@ function Footer(p: {
         <button onClick={p.onSetup}>Einrichten</button>
       ) : failed > 0 && waiting === 0 ? (
         <button onClick={p.onLog}>Ansehen</button>
+      ) : live.update && !live.updating && !live.error && waiting === 0 ? (
+        <button onClick={() => void api.installUpdate()}>{live.update_error ? "Erneut versuchen" : "Aktualisieren"}</button>
       ) : null}
     </footer>
   );

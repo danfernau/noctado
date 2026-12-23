@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn survives_restart() {
-        let path = std::env::temp_dir().join(format!("nox-test-{}.db", rand::random::<u64>()));
+        let path = std::env::temp_dir().join(format!("noctado-test-{}.db", rand::random::<u64>()));
         {
             let db = Db::open(&path).unwrap();
             db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();

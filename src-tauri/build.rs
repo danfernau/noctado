@@ -20,7 +20,7 @@ fn speech() {
     let ok = swift
         .args(["--sdk", "macosx", "swiftc", "-O", "-swift-version", "5"])
         .args(["-target", "arm64-apple-macos26.0", "speech/main.swift"])
-        .args(["-o", "binaries/speech/nox-speech"])
+        .args(["-o", "binaries/speech/noctado-speech"])
         .status()
         .is_ok_and(|s| s.success());
     assert!(ok, "speech/main.swift braucht Xcode 26 oder neuer");

@@ -2,7 +2,7 @@
 //! cargo run --example eval -- <llama-server> <model.gguf> <messages.jsonl>
 
 use futures_util::StreamExt;
-use nox_lib::{connectors::Message, extract, llm::Llm};
+use noctado_lib::{connectors::Message, extract, llm::Llm};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

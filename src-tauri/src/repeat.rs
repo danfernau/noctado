@@ -109,7 +109,7 @@ fn workday(d: NaiveDate) -> bool {
 }
 
 /// Reads words such as "jeden Montag" and returns the rhythm with its first date. `due` is
-/// what the text gives as date otherwise. Rhythms Nox does not have, e.g. every two weeks,
+/// what the text gives as date otherwise. Rhythms Noctado does not have, e.g. every two weeks,
 /// are none at all rather than a wrong one.
 pub fn read(words: &str, due: Option<NaiveDate>, sent: NaiveDate) -> Option<(Every, NaiveDate)> {
     let w = squash(words);

@@ -1,0 +1,5 @@
+{
+  "build": { "beforeBundleCommand": "scripts/sign-helpers.sh" },
+  "bundle": { "createUpdaterArtifacts": true },
+  "plugins": { "updater": { "pubkey": "", "endpoints": [], "requireSignedVersion": true } }
+}

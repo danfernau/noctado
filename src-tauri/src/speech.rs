@@ -1,4 +1,4 @@
-//! Runs `nox-speech`, which listens and transcribes on this Mac. The microphone is open
+//! Runs `noctado-speech`, which listens and transcribes on this Mac. The microphone is open
 //! exactly as long as that process lives and its stdin is open.
 
 use std::path::PathBuf;
@@ -124,7 +124,7 @@ impl Speech {
 
 fn explain(code: &str) -> String {
     match code {
-        "denied" => "Nox darf das Mikrofon nicht nutzen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon.",
+        "denied" => "Noctado darf das Mikrofon nicht nutzen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon.",
         "nomic" => "Kein Mikrofon gefunden.",
         "unsupported" => "Deine Sprache wird nicht unterstützt.",
         _ => "Spracherkennung ist gerade nicht möglich.",
@@ -138,7 +138,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn speech(script: &str) -> (Speech, Arc<std::sync::Mutex<Vec<Heard>>>) {
-        let path = std::env::temp_dir().join(format!("nox-speech-{}", rand::random::<u64>()));
+        let path = std::env::temp_dir().join(format!("noctado-speech-{}", rand::random::<u64>()));
         let script = format!("#!/bin/sh\n[ $1 = check ] && echo ok && exit\n{script}\n");
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();

@@ -1,10 +1,10 @@
 // Turns speech into text with the model built into macOS 26. Nothing leaves the Mac.
 //
-//   nox-speech check          prints "ok" if this Mac can do it
-//   nox-speech listen         microphone, until stdin closes
-//   nox-speech file <wav>     same path without a microphone, for tests
+//   noctado-speech check          prints "ok" if this Mac can do it
+//   noctado-speech listen         microphone, until stdin closes
+//   noctado-speech file <wav>     same path without a microphone, for tests
 //
-// Closing stdin ends the recording, so the microphone is also released when Nox dies.
+// Closing stdin ends the recording, so the microphone is also released when Noctado dies.
 // stdout, one JSON object per line: {"text"} while speaking, then {"final"} or {"error"}.
 
 import AVFoundation

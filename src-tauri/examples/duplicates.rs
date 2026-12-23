@@ -2,7 +2,7 @@
 //! cargo run --example duplicates -- <llama-server> <model.gguf> <duplicates.json>
 
 use futures_util::StreamExt;
-use nox_lib::{llm::Llm, same};
+use noctado_lib::{llm::Llm, same};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

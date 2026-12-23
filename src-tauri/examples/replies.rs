@@ -3,9 +3,9 @@
 //! cargo run --example replies -- <llama-server> <model.gguf> <file.jsonl> ...
 
 use futures_util::StreamExt;
-use nox_lib::connectors::Message;
-use nox_lib::extract::{Existing, Found, Kind};
-use nox_lib::{llm::Llm, outgoing, settle};
+use noctado_lib::connectors::Message;
+use noctado_lib::extract::{Existing, Found, Kind};
+use noctado_lib::{llm::Llm, outgoing, settle};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

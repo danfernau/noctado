@@ -6,7 +6,7 @@ export type Look = "todos" | "log";
 
 const STATUS: Record<Past["status"], string> = { suggested: "Vorschlag", open: "Offen", done: "Erledigt", dismissed: "Verworfen" };
 
-/** The finished to-dos and what Nox has read, both searchable. */
+/** The finished to-dos and what Noctado has read, both searchable. */
 export function History(p: { view: View; look: Look; onLook: (look: Look) => void; onShow: (id: number) => void }) {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string>();

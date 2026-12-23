@@ -59,7 +59,7 @@ const SOURCES = (
   </div>
 );
 
-/** What Nox does in three short pages, then the wait until it is ready. */
+/** What Noctado does in three short pages, then the wait until it is ready. */
 export function Welcome({ view, onDone }: { view: View; onDone: (settings: boolean) => void }) {
   const { live } = view;
   const [page, setPage] = useState(0);
@@ -117,14 +117,14 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
     {
       picture: DEMO,
       title: "Deine To-dos finden sich selbst.",
-      text: "Nox liest im Hintergrund deine Mails und Chats und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein.",
+      text: "Noctado liest im Hintergrund deine Mails und Chats und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein. Damit es nicht wieder spät wird.",
       main: "Weiter",
       act: next,
     },
     {
       picture: LAPTOP,
       title: "Alles bleibt auf deinem Mac.",
-      text: "Ein Sprachmodell liest direkt hier, ohne Cloud. Nox kann nichts senden, ändern oder löschen.",
+      text: "Ein Sprachmodell liest direkt hier, ohne Cloud. Noctado kann nichts senden, ändern oder löschen.",
       ...(view.model_ready || live.downloading !== null
         ? { main: "Weiter", act: next }
         : { main: `Modell laden, ${gb(view.model_size)} GB`, act: loadModel, later: next }),
@@ -188,7 +188,7 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
       <div className="page" key="loading">
         <Moon lit={failed ? 0 : lit} pulse={!failed} />
         <h1 tabIndex={-1} ref={focus}>
-          {failed ? "Modell konnte nicht geladen werden." : reading ? "Nox liest deine letzten Nachrichten." : "Nox macht sich bereit."}
+          {failed ? "Modell konnte nicht geladen werden." : reading ? "Noctado liest deine letzten Nachrichten." : "Noctado macht sich bereit."}
         </h1>
         <p className={failed ? "error" : "count"}>
           {failed

@@ -13,7 +13,7 @@ pub enum Error {
     SignedOut,
     /// macOS keeps the user's answer; only they can change it.
     #[error(
-        "Nox darf Apple Mail nicht lesen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Automation → Nox."
+        "Noctado darf Apple Mail nicht lesen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Automation → Noctado."
     )]
     MailNotAllowed,
     /// The server asked us to wait this many seconds.

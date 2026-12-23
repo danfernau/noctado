@@ -1,4 +1,4 @@
-//! What Nox read and decided, and what the user made of it. Queries only for looking back.
+//! What Noctado read and decided, and what the user made of it. Queries only for looking back.
 
 use chrono::Utc;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -12,7 +12,7 @@ const SHOWN: usize = 100;
 const SNIPPET: usize = 160;
 const STATS_DAYS: i64 = 30;
 
-/// One message Nox has looked at.
+/// One message Noctado has looked at.
 #[derive(Debug, Serialize)]
 pub struct Read {
     pub id: i64,
@@ -38,7 +38,7 @@ pub struct Past {
     pub status: String,
     pub author: String,
     pub source: String,
-    /// Unix seconds, None for what is open or was closed before Nox kept track.
+    /// Unix seconds, None for what is open or was closed before Noctado kept track.
     pub closed_at: Option<i64>,
 }
 
@@ -252,13 +252,15 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// For `examples/export.rs`, next to a running Nox: changes nothing.
+    /// For `examples/export.rs`, next to a running Noctado: changes nothing.
     pub fn read_only(path: &std::path::Path) -> Result<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
         let conn = Connection::open_with_flags(path, flags)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < 4 {
-            return Err(Error::other("Datenbank ist älter. Erst Nox aktualisieren."));
+            return Err(Error::other(
+                "Datenbank ist älter. Erst Noctado aktualisieren.",
+            ));
         }
         Ok(Self::from(conn))
     }

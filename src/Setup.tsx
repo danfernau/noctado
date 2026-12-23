@@ -121,12 +121,26 @@ function Reminders({ view }: { view: View }) {
           ))}
         </select>
       </Row>
-      <Row name="Ausprobieren" note="Kommt nichts an: Systemeinstellungen → Mitteilungen → Nox." error={error}>
+      <Row name="Ausprobieren" note="Kommt nichts an: Systemeinstellungen → Mitteilungen → Noctado." error={error}>
         <button className="link" onClick={() => run(api.testReminder())}>
           Test senden
         </button>
       </Row>
-      <p>Nox erinnert, solange es läuft, auch bei geschlossenem Fenster. Nach dem Beenden erst beim nächsten Start.</p>
+      <p>Noctado erinnert, solange es läuft, auch bei geschlossenem Fenster. Nach dem Beenden erst beim nächsten Start.</p>
+    </section>
+  );
+}
+
+function Version({ view }: { view: View }) {
+  const { update, updating, update_error } = view.live;
+  return (
+    <section>
+      <h1>Version</h1>
+      <Row name={`Noctado ${view.version}`} note={update ? `Version ${update} ist da. Noctado startet danach neu.` : "Fragt alle sechs Stunden nach einer neuen Version. Deine Inhalte bleiben hier."} error={update_error}>
+        <button className={update ? "primary" : "link"} disabled={updating} onClick={() => void (update ? api.installUpdate() : api.checkUpdate())}>
+          {updating ? "Moment …" : update ? "Aktualisieren" : "Jetzt suchen"}
+        </button>
+      </Row>
     </section>
   );
 }
@@ -178,7 +192,7 @@ export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => v
           account={view.teams}
           error={live.teams_error}
         />
-        <p>Nox liest Empfangenes und Gesendetes, sonst nichts. Es kann nichts senden, ändern oder löschen.</p>
+        <p>Noctado liest Empfangenes und Gesendetes, sonst nichts. Es kann nichts senden, ändern oder löschen.</p>
       </section>
 
       <section>
@@ -206,6 +220,8 @@ export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => v
       </section>
 
       <Reminders view={view} />
+
+      {view.updates ? <Version view={view} /> : null}
 
       <div className="done">
         <button className="link" onClick={onDone}>

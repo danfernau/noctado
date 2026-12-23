@@ -28,7 +28,7 @@ export type Todo = Schedule & {
   also: Also[];
 };
 
-/** A message Nox has looked at. */
+/** A message Noctado has looked at. */
 export type Read = {
   id: number;
   author: string;
@@ -76,6 +76,9 @@ export type View = {
   /** "HH:MM" and minutes, for to-dos without their own. */
   remind_at: string;
   remind_before: number;
+  version: string;
+  /** Whether this build looks for newer ones. */
+  updates: boolean;
   live: {
     downloading: number | null;
     model_error: string | null;
@@ -86,6 +89,10 @@ export type View = {
     busy: boolean;
     error: string | null;
     checked_at: number | null;
+    /** A newer version that can be installed. */
+    update: string | null;
+    updating: boolean;
+    update_error: string | null;
   };
 };
 
@@ -111,6 +118,8 @@ export const api = {
   speechStop: () => invoke<string>("speech_stop"),
   speechCancel: () => invoke("speech_cancel"),
   checkNow: () => invoke("check_now"),
+  checkUpdate: () => invoke("check_update"),
+  installUpdate: () => invoke("install_update"),
   openSource: (id: number) => invoke("open_source", { id }),
   welcomed: () => invoke("welcomed"),
   downloadModel: () => invoke("download_model"),
