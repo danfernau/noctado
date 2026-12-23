@@ -34,7 +34,10 @@ export function History(p: { view: View; look: Look; onLook: (look: Look) => voi
         />
       </header>
       {error ? <p className="error">{error}</p> : null}
-      {p.look === "todos" ? <Todos query={query} run={run} onShow={p.onShow} /> : <Log query={query} run={run} onShow={p.onShow} />}
+      {/* Its own scroll area, new for each view, so it starts at the top. */}
+      <div className="scroll" key={p.look}>
+        {p.look === "todos" ? <Todos query={query} run={run} onShow={p.onShow} /> : <Log query={query} run={run} onShow={p.onShow} />}
+      </div>
     </main>
   );
 }

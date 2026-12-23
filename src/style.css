@@ -98,8 +98,9 @@ footer { flex: none; display: flex; justify-content: space-between; gap: 12px; p
 footer button, .link { color: var(--primary-strong); }
 footer button:hover, .link:hover { color: var(--deep); }
 
-.history { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 24px; }
-.history header { position: sticky; top: 0; display: flex; align-items: center; gap: 4px; padding: 4px 16px 10px; background: var(--surface); }
+.history { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.history .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
+.history header { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 16px 10px; }
 .history header button { padding: 4px 10px; border-radius: 8px; font-size: 13px; color: var(--slate); }
 .history header button:hover { color: var(--ink); }
 .history header button[aria-pressed="true"] { font-weight: 500; color: var(--primary-strong); background: var(--select); }
