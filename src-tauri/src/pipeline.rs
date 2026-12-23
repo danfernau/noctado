@@ -9,14 +9,15 @@ use tokio::sync::Notify;
 
 use crate::connectors::apple_mail::AppleMail;
 use crate::connectors::microsoft::{Access, Graph};
+use crate::connectors::outlook::Folder;
 use crate::connectors::{Batch, Message, outlook, teams};
 use crate::db::{Db, TYPED, VOICE};
 use crate::error::{Error, Result};
-use crate::extract::Found;
+use crate::extract::{Found, Kind};
 use crate::llm::Llm;
 use crate::model::{QWEN_4B, installed};
 use crate::same::{self, Entry};
-use crate::{extract, keychain};
+use crate::{extract, keychain, outgoing, settle};
 
 const EVERY: Duration = Duration::from_secs(120);
 const KEEP_TEXT_DAYS: i64 = 30;
@@ -26,6 +27,8 @@ const MAIL_WINDOW_SECS: i64 = 86_400;
 const MAIL_BATCH: usize = 10;
 
 pub const CURSOR: &str = "outlook_cursor";
+/// The same for sent mail.
+pub const SENT_CURSOR: &str = "outlook_sent_cursor";
 pub const CLIENT_ID: &str = "outlook_client_id";
 pub const ACCOUNT: &str = "outlook_account";
 /// Set while Apple Mail is connected.
@@ -174,9 +177,13 @@ impl Core {
         let Some(graph) = slot.as_mut() else {
             return Ok(());
         };
-        loop {
+        // Received mail first: what was sent refers to it.
+        let folders = [(Folder::Inbox, CURSOR), (Folder::Sent, SENT_CURSOR)];
+        let mut rest = folders.iter();
+        let mut next = rest.next();
+        while let Some((folder, cursor)) = next {
             let before = graph.refresh_token().to_string();
-            let batch = outlook::sync(graph, self.db.get(CURSOR)?.as_deref()).await;
+            let batch = outlook::sync(graph, *folder, self.db.get(cursor)?.as_deref()).await;
             if graph.refresh_token() != before {
                 keychain::save("outlook", graph.refresh_token())?;
             }
@@ -188,11 +195,12 @@ impl Core {
                 }
                 other => other?,
             };
-            self.db.store(CURSOR, &batch)?;
+            self.db.store(cursor, &batch)?;
             if !batch.more {
-                return Ok(());
+                next = rest.next();
             }
         }
+        Ok(())
     }
 
     async fn fetch_teams(&self) -> Result<()> {
@@ -341,37 +349,96 @@ impl Core {
 impl Core {
     async fn read_message(&self, llm: &Llm, id: i64, m: &Message, me: &str) -> Result<()> {
         let known = self.db.thread_todos(m)?;
-        let (system, user) = extract::prompt(m, me, &known);
-        let raw = llm
-            .complete(&system, &user, &extract::schema(m, &known))
-            .await?;
-        let mut found = extract::check(&raw, m, &known)?;
-        self.find_same(llm, id, m, &mut found).await?;
-        self.db.finish(id, &found)
+        let mut found = Vec::new();
+        // One question at a time: a small model gets worse with every further one.
+        if !m.mine {
+            let known: Vec<_> = known
+                .iter()
+                .filter(|k| k.kind != Kind::Waiting)
+                .cloned()
+                .collect();
+            let (system, user) = extract::prompt(m, me, &known);
+            let schema = extract::schema(m, &known);
+            let raw = llm.complete(&system, &user, &schema).await?;
+            found = extract::check(&raw, m, &known)?;
+            self.find_same(llm, id, m, &mut found, &[]).await?;
+        }
+        if !m.own_words().is_empty() {
+            let (system, user) = outgoing::prompt(m, &known);
+            let schema = outgoing::schema(&known);
+            let raw = llm.complete(&system, &user, &schema).await?;
+            let mut mine = outgoing::check(&raw, m, &known)?;
+            // Read late, e.g. after a week offline: the answer may be here already.
+            if self.db.answered(m)? {
+                mine.retain(|f| f.kind != Kind::Waiting);
+            }
+            // "Kannst du …?" and "mach ich bis Freitag" in one chat are one to-do.
+            self.find_same(llm, id, m, &mut mine, &found).await?;
+            for f in mine {
+                let twin = f.same_as.filter(|id| *id < 0);
+                match twin.and_then(|id| found.get_mut((-id - 1) as usize)) {
+                    Some(asked) if asked.due.is_none() => {
+                        (asked.due, asked.time) = (f.due, f.time);
+                    }
+                    Some(_) => {}
+                    None => found.push(f),
+                }
+            }
+            let day = extract::local_date(m.sent_at);
+            for f in &mut found {
+                if f.kind == Kind::Waiting && f.due.is_none() && f.existing_id.is_none() {
+                    f.due = Some(outgoing::follow_up(day).to_string());
+                }
+            }
+        }
+        let open = self.db.open_in_thread(m)?;
+        let mut settled = Vec::new();
+        if !open.is_empty() {
+            let (system, user) = settle::prompt(m, &open);
+            let raw = llm.complete(&system, &user, &settle::schema(&open)).await?;
+            settled = settle::check(&raw, m, &open)?;
+        }
+        self.db.finish(id, &found, &settled)
     }
 
     async fn read_own(&self, llm: &Llm, id: i64, m: &Message) -> Result<()> {
         let (system, user) = extract::own_prompt(m);
         let raw = llm.complete(&system, &user, &extract::own_schema()).await?;
         let mut found = extract::own_check(&raw, m)?;
-        self.find_same(llm, id, m, &mut found).await?;
+        self.find_same(llm, id, m, &mut found, &[]).await?;
         self.db.refine(id, m.source == VOICE, &found)
     }
 
-    /// Marks what is already on the list, whatever source it came from.
-    async fn find_same(&self, llm: &Llm, id: i64, m: &Message, found: &mut [Found]) -> Result<()> {
-        let mut list = self.db.entries(id)?;
+    /// Marks what is already on the list, whatever source it came from. `siblings` were found
+    /// in the same message before and count as -1, -2 and so on.
+    async fn find_same(
+        &self,
+        llm: &Llm,
+        id: i64,
+        m: &Message,
+        found: &mut [Found],
+        siblings: &[Found],
+    ) -> Result<()> {
+        let entry = |id: i64, f: &Found| Entry {
+            id,
+            title: f.title.clone(),
+            due: f.due.clone(),
+            quote: f.quote.clone(),
+            author: m.author.clone(),
+            subject: m.subject.clone(),
+            repeat: f.every.is_some(),
+        };
+        let mut todo = self.db.entries(id, false)?;
+        todo.extend((1..).zip(siblings).map(|(n, f)| entry(-n, f)));
+        let mut waiting = self.db.entries(id, true)?;
         for f in found.iter_mut().filter(|f| f.existing_id.is_none()) {
-            let new = Entry {
-                id: 0,
-                title: f.title.clone(),
-                due: f.due.clone(),
-                quote: f.quote.clone(),
-                author: m.author.clone(),
-                subject: m.subject.clone(),
-                repeat: f.every.is_some(),
+            let list = if f.kind == Kind::Waiting {
+                &mut waiting
+            } else {
+                &mut todo
             };
-            let near = same::candidates(&new, &list);
+            let new = entry(0, f);
+            let near = same::candidates(&new, list);
             if near.is_empty() {
                 continue;
             }
@@ -432,6 +499,7 @@ mod tests {
             url: format!("message://%3C{id}%3E"),
             sent_at,
             bulk: false,
+            mine: false,
         };
         let messages = vec![
             mail("1", "Hi, kannst du mir das Angebot schicken?", now - 9),
@@ -466,5 +534,74 @@ mod tests {
         assert_eq!(todos.len(), 3);
         let offer = todos.iter().find(|t| t.title.contains("Angebot")).unwrap();
         assert_eq!((offer.status.as_str(), offer.also.len()), ("open", 2));
+    }
+
+    /// A request, the promise and the delivery; then the user's own request and its answer.
+    /// NOX_DATA_DIR=<folder with models/> cargo test --lib real_model_follows -- --ignored
+    #[tokio::test]
+    #[ignore = "needs the model"]
+    async fn real_model_follows_a_conversation() {
+        let source = PathBuf::from(std::env::var("NOX_DATA_DIR").unwrap());
+        let data = std::env::temp_dir().join(format!("nox-talk-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&data).unwrap();
+        let server = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/llama/llama-server");
+        let mut core = Core::new(&data, server, Box::new(|| {})).unwrap();
+        core.models = source.join("models");
+        let start = chrono::Utc::now().timestamp() - 100;
+        let mail = |n: i64, thread: &str, mine: bool, body: &str| Batch {
+            messages: vec![Message {
+                source: "mail".into(),
+                external_id: n.to_string(),
+                thread_id: thread.into(),
+                author: "Jana Keller".into(),
+                body: body.into(),
+                sent_at: start + n,
+                mine,
+                ..Default::default()
+            }],
+            cursor: String::new(),
+            more: false,
+        };
+        let db = &core.db;
+        db.store(
+            "c",
+            &mail(1, "a", false, "Hi, kannst du mir das Angebot schicken?"),
+        )
+        .unwrap();
+        db.store(
+            "c",
+            &mail(2, "a", true, "Hi Jana, das Angebot kommt bis Freitag."),
+        )
+        .unwrap();
+        core.read_pending().await.unwrap();
+        let todos = db.todos().unwrap();
+        println!("{todos:#?}");
+        assert_eq!(todos.len(), 1, "request and promise are one");
+        assert!(todos[0].due.is_some() && todos[0].settled.is_none());
+        db.store("c", &mail(3, "a", true, "Hi Jana, anbei das Angebot."))
+            .unwrap();
+        db.store(
+            "c",
+            &mail(4, "b", true, "Hi Jana, schickst du mir bitte den Vertrag?"),
+        )
+        .unwrap();
+        core.read_pending().await.unwrap();
+        let todos = db.todos().unwrap();
+        println!("{todos:#?}");
+        assert_eq!(todos.len(), 2);
+        let (wait, offer): (Vec<_>, Vec<_>) = todos.iter().partition(|t| t.kind == Kind::Waiting);
+        assert!(offer[0].settled.is_some());
+        assert!(wait[0].due.is_some() && wait[0].settled.is_none());
+        db.store("c", &mail(5, "b", false, "Hallo, hier ist der Vertrag."))
+            .unwrap();
+        core.read_pending().await.unwrap();
+        let settled = db
+            .todos()
+            .unwrap()
+            .iter()
+            .filter(|t| t.settled.is_some())
+            .count();
+        std::fs::remove_dir_all(&data).unwrap();
+        assert_eq!(settled, 2);
     }
 }

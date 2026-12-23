@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { api, connected, on, onSelect, type View } from "./api";
+import { History, type Look } from "./History";
 import { List } from "./List";
 import type { Mode } from "./NewTodo";
 import { Moon } from "./Moon";
@@ -13,11 +14,20 @@ const GEAR = (
   </svg>
 );
 
+const CLOCK = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
+
 export function App() {
   const [view, setView] = useState<View>();
   const [error, setError] = useState<string>();
   // Undecided: the setup shows until there is something to list.
   const [setup, setSetup] = useState<boolean>();
+  /** Looking back instead of at the list. */
+  const [look, setLook] = useState<Look>();
   const [adding, setAdding] = useState<Mode>();
   // Here and not in the list, so that a notification can pick one while the settings show.
   const [selected, setSelected] = useState<number>();
@@ -29,8 +39,17 @@ export function App() {
     void api.speechCancel();
     setAdding(undefined);
     setSetup(settings);
+    setLook(undefined);
     setIntro(false);
   }, []);
+  const lookBack = useCallback((at: Look) => {
+    show(false);
+    setLook(at);
+  }, [show]);
+  const pick = useCallback((id: number) => {
+    show(false);
+    if (id) setSelected(id);
+  }, [show]);
   const load = useCallback(() => {
     api.view().then(setView, (e) => setError(String(e)));
   }, []);
@@ -41,20 +60,18 @@ export function App() {
     const offSetup = on("setup", () => show(true));
     const offNew = on("new", () => {
       setSetup(false);
+      setLook(undefined);
       setIntro(false);
       setAdding("type");
     });
-    const offSelect = onSelect((id) => {
-      show(false);
-      if (id) setSelected(id);
-    });
+    const offSelect = onSelect(pick);
     return () => {
       offSelect();
       offNew();
       offChanged();
       offSetup();
     };
-  }, [load, show]);
+  }, [load, show, pick]);
 
   const ready = view?.model_ready && connected(view);
   const settings = setup ?? (!ready && view?.todos.length === 0);
@@ -62,8 +79,9 @@ export function App() {
   const welcome = intro ?? view?.welcome;
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key === "," && e.metaKey) show(welcome || !settings);
-    else if (e.key === "Escape" && settings && !welcome) show(false);
+    if (e.key === "," && e.metaKey) show(welcome || look !== undefined || !settings);
+    else if (e.key === "f" && e.metaKey && !welcome) lookBack("todos");
+    else if (e.key === "Escape" && (settings || look) && !welcome) show(false);
     else return;
     e.preventDefault();
   });
@@ -84,15 +102,20 @@ export function App() {
         }}
       />
     );
-  const body = settings ? (
+  const body = look ? (
+    <History view={view} look={look} onLook={setLook} onShow={pick} />
+  ) : settings ? (
     <Setup view={view} onDone={() => show(false)} onWelcome={() => setIntro(true)} />
   ) : (
-    <List view={view} selected={selected} onSelect={setSelected} adding={adding} onAdd={setAdding} onSetup={() => show(true)} />
+    <List view={view} selected={selected} onSelect={setSelected} adding={adding} onAdd={setAdding} onSetup={() => show(true)} onLog={() => lookBack("log")} />
   );
   return (
     <>
       <div className="titlebar" data-tauri-drag-region>
-        <button aria-label="Einstellungen" aria-pressed={settings} title="Einstellungen ⌘," onClick={() => show(!settings)}>
+        <button aria-label="Erledigt und Gelesen" aria-pressed={look !== undefined} title="Suchen, Erledigtes, Gelesenes ⌘F" onClick={() => (look ? show(false) : lookBack("todos"))}>
+          {CLOCK}
+        </button>
+        <button aria-label="Einstellungen" aria-pressed={settings && !look} title="Einstellungen ⌘," onClick={() => show(look !== undefined || !settings)}>
           {GEAR}
         </button>
       </div>

@@ -1,11 +1,11 @@
-//! Reads new mail from the inbox through Microsoft Graph. Read-only scopes.
+//! Reads new mail, received and sent, through Microsoft Graph. Read-only scopes.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use reqwest::StatusCode;
 use serde::Deserialize;
 
 use super::microsoft::{Access, Graph};
-use super::{Batch, Message};
+use super::{Batch, Message, sent};
 use crate::error::{Error, Result};
 use crate::extract::{is_bulk, strip_history};
 
@@ -14,9 +14,17 @@ pub const ACCESS: Access = Access {
     accounts: "common",
     denied: "Kein Zugriff aufs Postfach. Meist fehlt die Admin-Freigabe.",
 };
+/// Sent mail only matters for what is open now.
+const FIRST_SENT_DAYS: i64 = 1;
 const FIRST_SYNC_DAYS: i64 = 7;
 /// After Graph drops our cursor. Mail we already know is ignored by the database.
 const RESYNC_DAYS: i64 = 30;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Folder {
+    Inbox,
+    Sent,
+}
 
 #[derive(Deserialize)]
 struct Page {
@@ -41,6 +49,9 @@ struct Mail {
     body: Option<Body>,
     inference_classification: Option<String>,
     is_draft: Option<bool>,
+    #[serde(default)]
+    to_recipients: Vec<From>,
+    has_attachments: Option<bool>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,23 +68,32 @@ struct Body {
     content: String,
 }
 
-fn first_page(graph: &Graph, days: i64) -> String {
+fn first_page(graph: &Graph, folder: Folder, days: i64) -> String {
+    let name = match folder {
+        Folder::Inbox => "inbox",
+        Folder::Sent => "sentitems",
+    };
     let since =
         (Utc::now() - chrono::Duration::days(days)).to_rfc3339_opts(SecondsFormat::Secs, true);
     format!(
-        "{}/me/mailFolders/inbox/messages/delta?$select=internetMessageId,conversationId,subject,\
-             from,receivedDateTime,webLink,body,inferenceClassification,isDraft\
+        "{}/me/mailFolders/{name}/messages/delta?$select=internetMessageId,conversationId,subject,\
+             from,receivedDateTime,webLink,body,inferenceClassification,isDraft,\
+             toRecipients,hasAttachments\
              &$filter=receivedDateTime+ge+{since}",
         graph.base
     )
 }
 
 /// One page. Call again with the returned cursor while `more` is set.
-pub async fn sync(graph: &mut Graph, cursor: Option<&str>) -> Result<Batch> {
-    let url = cursor.map_or_else(|| first_page(graph, FIRST_SYNC_DAYS), Into::into);
+pub async fn sync(graph: &mut Graph, folder: Folder, cursor: Option<&str>) -> Result<Batch> {
+    let first = match folder {
+        Folder::Inbox => FIRST_SYNC_DAYS,
+        Folder::Sent => FIRST_SENT_DAYS,
+    };
+    let url = cursor.map_or_else(|| first_page(graph, folder, first), Into::into);
     let mut res = graph.get(&url).await?;
     if res.status() == StatusCode::GONE {
-        let fresh = first_page(graph, RESYNC_DAYS);
+        let fresh = first_page(graph, folder, RESYNC_DAYS);
         res = graph.get(&fresh).await?;
     }
     let page: Page = graph.ok(res)?.json().await?;
@@ -83,13 +103,17 @@ pub async fn sync(graph: &mut Graph, cursor: Option<&str>) -> Result<Batch> {
         .or(page.delta)
         .ok_or_else(|| Error::other("Microsoft hat keinen Sync-Stand geliefert."))?;
     Ok(Batch {
-        messages: page.value.into_iter().filter_map(message).collect(),
+        messages: page
+            .value
+            .into_iter()
+            .filter_map(|m| message(m, folder))
+            .collect(),
         cursor,
         more,
     })
 }
 
-fn message(m: Mail) -> Option<Message> {
+fn message(m: Mail, folder: Folder) -> Option<Message> {
     // Deleted entries and pure flag changes arrive without a body.
     let (body, received) = (m.body?.content, m.received_date_time?);
     if m.is_draft == Some(true) {
@@ -108,9 +132,37 @@ fn message(m: Mail) -> Option<Message> {
         .map(|id| id.trim().trim_matches(['<', '>']).to_string())
         .filter(|id| !id.is_empty())
         .unwrap_or(m.id);
+    let thread_id = m.conversation_id.unwrap_or_else(|| id.clone());
+    if folder == Folder::Sent {
+        let to: Vec<(String, String)> = m
+            .to_recipients
+            .into_iter()
+            .map(|t| t.email_address)
+            .map(|a| {
+                let address = a.address.unwrap_or_default();
+                (a.name.unwrap_or_else(|| address.clone()), address)
+            })
+            .collect();
+        let attached = m.has_attachments == Some(true);
+        return Some(sent(
+            Message {
+                source: "outlook".into(),
+                thread_id,
+                external_id: id,
+                subject: m.subject.unwrap_or_default(),
+                body: strip_history(&body),
+                context: if attached { "Attachments: yes" } else { "" }.into(),
+                url: m.web_link.unwrap_or_default(),
+                sent_at: received.timestamp(),
+                ..Default::default()
+            },
+            &address,
+            &to,
+        ));
+    }
     Some(Message {
         source: "outlook".into(),
-        thread_id: m.conversation_id.unwrap_or_else(|| id.clone()),
+        thread_id,
         external_id: id,
         author,
         context: String::new(),
@@ -119,6 +171,7 @@ fn message(m: Mail) -> Option<Message> {
         body: strip_history(&body),
         url: m.web_link.unwrap_or_default(),
         sent_at: received.timestamp(),
+        mine: false,
     })
 }
 
@@ -165,10 +218,10 @@ mod tests {
         ])
         .await;
         let mut o = outlook(&s);
-        let a = sync(&mut o, None).await.unwrap();
+        let a = sync(&mut o, Folder::Inbox, None).await.unwrap();
         assert_eq!((a.messages.len(), a.more), (2, true));
         assert_eq!(a.messages[0].author, "Jana");
-        let b = sync(&mut o, Some(&a.cursor)).await.unwrap();
+        let b = sync(&mut o, Folder::Inbox, Some(&a.cursor)).await.unwrap();
         assert_eq!((b.messages.len(), b.more), (1, false));
         assert_eq!(o.refresh_token(), "new");
         let seen = s.seen.lock().unwrap();
@@ -186,7 +239,7 @@ mod tests {
         .await;
         let cursor = format!("{}/stale", s.base);
         assert_eq!(
-            sync(&mut outlook(&s), Some(&cursor))
+            sync(&mut outlook(&s), Folder::Inbox, Some(&cursor))
                 .await
                 .unwrap()
                 .messages
@@ -200,12 +253,12 @@ mod tests {
     async fn reports_throttling_and_sign_out() {
         let s = serve(vec![token("r"), (429, "retry-after: 17\r\n", "{}".into())]).await;
         assert!(matches!(
-            sync(&mut outlook(&s), None).await,
+            sync(&mut outlook(&s), Folder::Inbox, None).await,
             Err(Error::Throttled(17))
         ));
         let s = serve(vec![(400, "", r#"{"error":"invalid_grant"}"#.into())]).await;
         assert!(matches!(
-            sync(&mut outlook(&s), None).await,
+            sync(&mut outlook(&s), Folder::Inbox, None).await,
             Err(Error::SignedOut)
         ));
     }
@@ -220,7 +273,11 @@ mod tests {
         ])
         .await;
         assert_eq!(
-            sync(&mut outlook(&s), None).await.unwrap().messages.len(),
+            sync(&mut outlook(&s), Folder::Inbox, None)
+                .await
+                .unwrap()
+                .messages
+                .len(),
             1
         );
     }
@@ -229,9 +286,9 @@ mod tests {
     fn ignores_deletions_and_drafts() {
         let gone: Mail =
             serde_json::from_str(r#"{"id":"1","@removed":{"reason":"deleted"}}"#).unwrap();
-        assert!(message(gone).is_none());
+        assert!(message(gone, Folder::Inbox).is_none());
         let draft = r#"{"id":"1","isDraft":true,"receivedDateTime":"2026-12-22T09:00:00Z","body":{"content":"x"}}"#;
-        assert!(message(serde_json::from_str(draft).unwrap()).is_none());
+        assert!(message(serde_json::from_str(draft).unwrap(), Folder::Sent).is_none());
     }
 
     #[test]
@@ -241,11 +298,27 @@ mod tests {
                 r#"{{"id":"AAk","internetMessageId":{id},"receivedDateTime":"2026-12-22T09:00:00Z",
                 "body":{{"content":"x"}}}}"#
             );
-            message(serde_json::from_str(&json).unwrap())
+            message(serde_json::from_str(&json).unwrap(), Folder::Inbox)
                 .unwrap()
                 .external_id
         };
         assert_eq!(mail(r#""<a.b@firma.de>""#), "a.b@firma.de");
         assert_eq!(mail("null"), "AAk");
+    }
+
+    #[tokio::test]
+    async fn sent_mail_is_mine_and_names_the_other_side() {
+        let mail = r#"{"value":[{"id":"1","internetMessageId":"<s@x>","conversationId":"c",
+            "from":{"emailAddress":{"name":"Ich","address":"ich@firma.de"}},
+            "toRecipients":[{"emailAddress":{"name":"Jana","address":"jana@firma.de"}}],
+            "receivedDateTime":"2026-12-22T09:00:00Z","hasAttachments":true,
+            "body":{"content":"Anbei"},"isDraft":false}],"@odata.deltaLink":"{base}/d"}"#;
+        let s = serve(vec![token("r"), (200, "", mail.into())]).await;
+        let got = sync(&mut outlook(&s), Folder::Sent, None).await.unwrap();
+        let m = &got.messages[0];
+        assert_eq!((&m.author[..], m.mine, m.bulk), ("Jana", true, false));
+        assert_eq!((&m.external_id[..], &m.thread_id[..]), ("sent:s@x", "c"));
+        assert_eq!(m.context, "Attachments: yes");
+        assert!(s.seen.lock().unwrap()[1].contains("/me/mailFolders/sentitems/messages/delta?"));
     }
 }

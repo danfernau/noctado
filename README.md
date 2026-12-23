@@ -38,6 +38,23 @@ Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tau
 - **Erinnerung:** nur für angenommene To-dos, zur Uhrzeit oder zur üblichen Zeit aus den Einstellungen (9:00), auf Wunsch zusätzlich vorab. Klick öffnet das To-do. Nox muss laufen, das Fenster darf zu sein. Verpasstes kommt nach Ruhezustand oder Neustart nach.
 - Kommt nichts an: Einstellungen → „Test senden“, dann Systemeinstellungen → Mitteilungen → Nox. Bei `pnpm tauri dev` laufen Mitteilungen unter „Terminal“.
 
+## Liste nach Tagen
+
+Überfällig, Heute, Morgen, Diese Woche, Nächste Woche, Später, Ohne Datum. Wochen beginnen am Montag. `M` verschiebt auf morgen, `W` auf nächsten Montag, bei Regelmäßigem nur diesen einen Termin.
+
+## Erledigtes erkennen
+
+Nox liest auch, was du selbst schreibst: gesendete Mails und eigene Zeilen in Teams.
+
+- **„Erledigt?“:** Sagt eine spätere Nachricht im selben Verlauf, dass ein To-do erledigt ist, fragt Nox mit Zitat nach. `↵` erledigt, `X` lässt es offen. Von selbst hakt Nox nie etwas ab. Im Zweifel fragt es nicht (`src-tauri/src/settle.rs`).
+- **Zusagen:** „Ich schicke dir das bis Freitag“ wird als To-do vorgeschlagen.
+- **Warte auf:** „Kannst du mir den Vertrag schicken?“ wird vorgeschlagen und landet unten in der Liste. Ohne Frist erinnert Nox nach drei Werktagen ans Nachfragen (`src-tauri/src/outgoing.rs`).
+- Verglichen wird nur innerhalb eines Verlaufs. Wer auf einem anderen Weg antwortet, hakt selbst ab.
+
+## Suchen, Erledigtes, Gelesenes
+
+`⌘F` oder die Uhr oben rechts. „Erledigt“ holt To-dos zurück und durchsucht alle. „Gelesen“ zeigt, was Nox aus jeder Nachricht gemacht hat, macht aus Übersehenem ein To-do und liest Fehlgeschlagenes erneut. Oben steht, wie oft die Vorschläge der letzten 30 Tage richtig waren.
+
 ## Keine doppelten To-dos
 
 - Dieselbe Mail aus zwei Quellen (Apple Mail und Outlook) zählt einmal, erkannt an ihrer Message-ID.
@@ -46,13 +63,13 @@ Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tau
 
 ## Apple Mail
 
-Standardweg, ohne Registrierung: Nox fragt das laufende Mail-Programm per AppleScript nach den Posteingängen aller Konten, beim ersten Mal die letzten 24 Stunden. macOS fragt einmal um Erlaubnis, nach jedem neuen ad hoc signierten Build erneut. Ist Mail geschlossen, wartet Nox.
+Standardweg, ohne Registrierung: Nox fragt das laufende Mail-Programm per AppleScript nach den Posteingängen und Gesendet-Ordnern aller Konten, beim ersten Mal die letzten 24 Stunden. macOS fragt einmal um Erlaubnis, nach jedem neuen ad hoc signierten Build erneut. Ist Mail geschlossen, wartet Nox.
 
 `cargo test --lib real_mail -- --ignored --nocapture` prüft den Abruf am echten Postfach und gibt nur Zahlen aus.
 
 ## Teams
 
-Einzel-, Gruppen- und Besprechungschats, keine Kanäle. Beim ersten Mal die letzten 24 Stunden, danach alle zwei Minuten Neues. Neue Zeilen eines Chats liest das Modell zusammen, die letzten sechs davor als Zusammenhang. Eigene Zeilen werden nie zum To-do.
+Einzel-, Gruppen- und Besprechungschats, keine Kanäle. Beim ersten Mal die letzten 24 Stunden, danach alle zwei Minuten Neues. Neue Zeilen eines Chats liest das Modell zusammen, die letzten sechs davor als Zusammenhang. Aus eigenen Zeilen werden nur Zusagen und „Warte auf“.
 
 Braucht eine Anwendungs-ID (nächster Abschnitt) mit `Chat.Read`. Nur Firmenkonten, private Microsoft-Konten unterstützt die Schnittstelle nicht.
 
@@ -76,7 +93,11 @@ Chats: dasselbe mit `../eval/chats-4.jsonl`.
 
 Erkennung doppelter To-dos: `cargo run --example duplicates -- binaries/llama/llama-server <modell.gguf> ../eval/duplicates-6.json`
 
-Alles in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/real.jsonl`, die Datei ist von Git ausgeschlossen.
+Erledigtes, Zusagen und „Warte auf“: `cargo run --example replies -- binaries/llama/llama-server <modell.gguf> ../eval/settle-4.jsonl`, ebenso `outgoing-3.jsonl`.
+
+Eigene Entscheidungen als Testfälle, nur lokal: `cargo run --example export -- ~/Library/Application\ Support/com.nox.desktop/nox.db ../eval/real.jsonl`, danach `eval` damit starten. Die Datei enthält echte Nachrichten. Nachrichten ohne To-do gelten als richtig erkannt.
+
+Alles andere in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/real.jsonl`, die Datei ist von Git ausgeschlossen.
 
 ## Aufbau
 
@@ -84,6 +105,9 @@ Alles in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/rea
 - `src-tauri/src/connectors/`: ein Modul pro Quelle
 - `src-tauri/src/extract.rs`: Prompt, Schema und Prüfung der Modellantwort
 - `src-tauri/src/same.rs`: erkennt dieselbe Aufgabe in anderen Worten
+- `src-tauri/src/settle.rs`: erkennt, dass etwas erledigt ist
+- `src-tauri/src/outgoing.rs`: Zusagen und „Warte auf“ aus eigenen Nachrichten
+- `src-tauri/src/history.rs`: Suche, Gelesenes, Trefferquote
 - `src-tauri/src/remind.rs`: Mitteilungen, wenn etwas fällig ist
 - `src/`: Oberfläche, ohne Zugriff auf Netz oder Tokens
 

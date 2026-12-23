@@ -178,7 +178,7 @@ export function Setup({ view, onDone, onWelcome }: { view: View; onDone: () => v
           account={view.teams}
           error={live.teams_error}
         />
-        <p>Nox liest nur. Es kann nichts senden, ändern oder löschen.</p>
+        <p>Nox liest Empfangenes und Gesendetes, sonst nichts. Es kann nichts senden, ändern oder löschen.</p>
       </section>
 
       <section>

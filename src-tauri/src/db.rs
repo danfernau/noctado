@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::connectors::{Batch, Message};
 use crate::error::Result;
-use crate::extract::{Existing, Found};
+use crate::extract::{Existing, Found, Kind};
 use crate::repeat::{self, Every};
 use crate::same::Entry;
+use crate::settle::{MAX_KNOWN, Settled};
 
 /// Sources for what the user adds.
 pub const TYPED: &str = "typed";
@@ -52,6 +53,9 @@ pub struct Todo {
     pub before: Option<i64>,
     pub quote: String,
     pub status: String,
+    pub kind: Kind,
+    /// The words that say it is done, until the user has answered.
+    pub settled: Option<String>,
     pub author: String,
     pub source: String,
     pub url: String,
@@ -76,6 +80,7 @@ pub struct Due {
     pub due: String,
     pub time: Option<String>,
     pub before: Option<i64>,
+    pub kind: Kind,
     /// Unix seconds; reminders up to then were shown or came too late to be of use.
     pub quiet_until: i64,
 }
@@ -87,6 +92,12 @@ pub struct Also {
     pub author: String,
     pub source: String,
     pub url: String,
+}
+
+impl From<Connection> for Db {
+    fn from(conn: Connection) -> Self {
+        Self(Mutex::new(conn))
+    }
 }
 
 impl Db {
@@ -165,11 +176,28 @@ impl Db {
                  PRAGMA user_version = 3;",
             )?;
         }
+        // mine: written by the user. failure_seen: the user knows it could not be read.
+        // done_quote: words that say the to-do is settled. done_no: the user says it is not.
+        // original: title by the model, once reworded. by_hand: made from a message the
+        // model found nothing in.
+        if version < 4 {
+            tx.execute_batch(
+                "ALTER TABLE items ADD COLUMN mine INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE items ADD COLUMN failure_seen INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE todos ADD COLUMN kind TEXT NOT NULL DEFAULT 'asked';
+                 ALTER TABLE todos ADD COLUMN done_quote TEXT;
+                 ALTER TABLE todos ADD COLUMN done_no INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE todos ADD COLUMN closed_at INTEGER;
+                 ALTER TABLE todos ADD COLUMN original TEXT;
+                 ALTER TABLE todos ADD COLUMN by_hand INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 4;",
+            )?;
+        }
         tx.commit()?;
         Ok(Self(Mutex::new(conn)))
     }
 
-    fn conn(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn conn(&self) -> MutexGuard<'_, Connection> {
         // A panic while holding the lock cannot leave SQLite half-written.
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -204,8 +232,8 @@ impl Db {
         for m in &batch.messages {
             tx.execute(
                 "INSERT OR IGNORE INTO items
-                   (source, external_id, thread_id, author, subject, body, url, sent_at, state, context)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+                   (source, external_id, thread_id, author, subject, body, url, sent_at, state, context, mine)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
                  WHERE NOT EXISTS (SELECT 1 FROM items WHERE external_id = ?2)",
                 params![
                     m.source,
@@ -218,6 +246,7 @@ impl Db {
                     m.sent_at,
                     if m.bulk { "skipped" } else { "pending" },
                     (!m.bulk && !m.context.is_empty()).then_some(&m.context),
+                    m.mine,
                 ],
             )?;
         }
@@ -256,7 +285,7 @@ impl Db {
         Ok(self
             .conn()
             .query_row(
-                "SELECT id, external_id, thread_id, author, subject, body, url, sent_at, source, context
+                "SELECT id, external_id, thread_id, author, subject, body, url, sent_at, source, context, mine
                  FROM items WHERE state = 'pending'
                  ORDER BY source IN ('typed','voice') DESC, sent_at, id LIMIT 1",
                 [],
@@ -274,6 +303,7 @@ impl Db {
                             url: r.get(6)?,
                             sent_at: r.get(7)?,
                             bulk: false,
+                            mine: r.get(10)?,
                         },
                     ))
                 },
@@ -286,7 +316,7 @@ impl Db {
     pub fn thread_todos(&self, m: &Message) -> Result<Vec<Existing>> {
         let conn = self.conn();
         let mut q = conn.prepare(
-            "SELECT t.id, t.title FROM todos t JOIN items i ON i.id = t.item_id
+            "SELECT t.id, t.title, t.kind FROM todos t JOIN items i ON i.id = t.item_id
              WHERE i.source = ?1 AND i.thread_id = ?2
                AND NOT EXISTS (SELECT 1 FROM todos n WHERE n.follows = t.id)
                AND (i.source <> 'teams' OR t.status IN ('suggested','open') OR i.sent_at > ?3)
@@ -297,20 +327,65 @@ impl Db {
             Ok(Existing {
                 id: r.get(0)?,
                 title: r.get(1)?,
+                kind: kind(r.get(2)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// What is on the list, to compare a new to-do with. Without the item it comes from.
-    pub fn entries(&self, except_item: i64) -> Result<Vec<Entry>> {
+    /// To-dos of this conversation that were open before the message. One that is merged
+    /// into another stands for that one.
+    pub fn open_in_thread(&self, m: &Message) -> Result<Vec<Existing>> {
         let conn = self.conn();
         let mut q = conn.prepare(
-            "SELECT t.id, t.title, t.due, t.quote, i.author, i.subject, t.repeat IS NOT NULL
-             FROM todos t JOIN items i ON i.id = t.item_id
-             WHERE t.status IN ('suggested','open') AND t.same_as IS NULL AND i.id <> ?1",
+            "SELECT DISTINCT r.id, r.title, r.kind FROM todos t
+             JOIN items i ON i.id = t.item_id
+             JOIN todos r ON r.id = coalesce(t.same_as, t.id)
+             WHERE i.source = ?1 AND i.thread_id = ?2 AND i.sent_at <= ?3 AND i.external_id <> ?4
+               AND r.status IN ('suggested','open')
+             ORDER BY r.id DESC LIMIT ?5",
         )?;
-        let rows = q.query_map([except_item], |r| {
+        let rows = q.query_map(
+            params![
+                m.source,
+                m.thread_id,
+                m.sent_at,
+                m.external_id,
+                MAX_KNOWN as i64
+            ],
+            |r| {
+                Ok(Existing {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    kind: kind(r.get(2)?),
+                })
+            },
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether somebody has written in this conversation since.
+    pub fn answered(&self, m: &Message) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM items
+             WHERE source = ?1 AND thread_id = ?2 AND sent_at > ?3 AND NOT mine)",
+            params![m.source, m.thread_id, m.sent_at],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// What is on the list, to compare a new to-do with. Without the item it comes from.
+    /// Waiting for something is another list than having to do it.
+    pub fn entries(&self, except_item: i64, waiting: bool) -> Result<Vec<Entry>> {
+        let conn = self.conn();
+        let mut q = conn.prepare(
+            "SELECT t.id, t.title, iif(?2, NULL, t.due), t.quote, i.author, i.subject,
+                    t.repeat IS NOT NULL
+             FROM todos t JOIN items i ON i.id = t.item_id
+             WHERE t.status IN ('suggested','open') AND t.same_as IS NULL AND i.id <> ?1
+               AND (t.kind = 'waiting') = ?2",
+        )?;
+        let rows = q.query_map(params![except_item, waiting], |r| {
             Ok(Entry {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -324,12 +399,25 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Result of one extraction: new suggestions, moved dates, item closed.
-    pub fn finish(&self, item_id: i64, found: &[Found]) -> Result<()> {
+    /// Result of one message: new suggestions, moved dates, what seems done, item closed.
+    pub fn finish(&self, item_id: i64, found: &[Found], settled: &[Settled]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        for s in settled {
+            tx.execute(
+                "UPDATE todos SET done_quote = ?2, done_no = 0
+                 WHERE id = ?1 AND same_as IS NULL AND status IN ('suggested','open')",
+                params![s.id, s.quote],
+            )?;
+        }
         for f in found {
             if let Some(id) = f.existing_id {
+                // Asked for again, so it is not done.
+                tx.execute(
+                    "UPDATE todos SET done_quote = NULL
+                     WHERE id = (SELECT coalesce(same_as, id) FROM todos WHERE id = ?1)",
+                    [id],
+                )?;
                 // A series and a date set by the user stay as they are.
                 tx.execute(
                     "UPDATE todos SET due_time = CASE WHEN due = ?2 THEN coalesce(?3, due_time) ELSE ?3 END,
@@ -430,7 +518,7 @@ impl Db {
         let conn = self.conn();
         let mut q = conn.prepare(
             "SELECT t.id, t.title, t.due, t.quote, t.status, i.author, i.source, i.url,
-                    t.due_time, t.repeat, t.remind_before
+                    t.due_time, t.repeat, t.remind_before, t.kind, iif(t.done_no, NULL, t.done_quote)
              FROM todos t JOIN items i ON i.id = t.item_id
              WHERE t.status IN ('suggested','open') AND t.same_as IS NULL
              ORDER BY t.status = 'open', t.due IS NULL, t.due, t.due_time IS NULL, t.due_time, t.id",
@@ -448,6 +536,8 @@ impl Db {
                 time: r.get(8)?,
                 repeat: every(r.get(9)?),
                 before: r.get(10)?,
+                kind: kind(r.get(11)?),
+                settled: r.get(12)?,
                 also: Vec::new(),
             })
         })?;
@@ -501,7 +591,9 @@ impl Db {
         let tx = conn.transaction()?;
         // Nobody needs a reminder for a moment that passed before they accepted the to-do.
         tx.execute(
-            "UPDATE todos SET status = ?2, quiet_until = max(quiet_until, ?3) WHERE id = ?1",
+            "UPDATE todos SET status = ?2, quiet_until = max(quiet_until, ?3),
+               closed_at = iif(?2 IN ('done','dismissed'), ?3, NULL)
+             WHERE id = ?1",
             params![id, status.as_str(), Utc::now().timestamp()],
         )?;
         if status == Status::Done {
@@ -529,8 +621,27 @@ impl Db {
 
     pub fn rename(&self, id: i64, title: &str) -> Result<()> {
         self.conn().execute(
-            "UPDATE todos SET title = ?2 WHERE id = ?1",
+            "UPDATE todos SET original = coalesce(original, title), title = ?2 WHERE id = ?1",
             params![id, title],
+        )?;
+        Ok(())
+    }
+
+    /// The user's answer to "done?" is no, or that answer taken back.
+    pub fn decline(&self, id: i64, no: bool) -> Result<()> {
+        self.conn().execute(
+            "UPDATE todos SET done_no = ?2 WHERE id = ?1",
+            params![id, no],
+        )?;
+        Ok(())
+    }
+
+    /// Another day for this one time: a regular to-do keeps its rhythm.
+    pub fn postpone(&self, id: i64, due: Option<NaiveDate>) -> Result<()> {
+        self.conn().execute(
+            "UPDATE todos SET due = ?2, edited = 1, quiet_until = ?3
+             WHERE id = ?1 AND (?2 IS NOT NULL OR repeat IS NULL)",
+            params![id, due.map(|d| d.to_string()), Utc::now().timestamp()],
         )?;
         Ok(())
     }
@@ -564,7 +675,7 @@ impl Db {
     pub fn due(&self) -> Result<Vec<Due>> {
         let conn = self.conn();
         let mut q = conn.prepare(
-            "SELECT id, title, due, due_time, remind_before, quiet_until FROM todos
+            "SELECT id, title, due, due_time, remind_before, quiet_until, kind FROM todos
              WHERE status = 'open' AND same_as IS NULL AND due IS NOT NULL
              ORDER BY due, due_time",
         )?;
@@ -576,6 +687,7 @@ impl Db {
                 time: r.get(3)?,
                 before: r.get(4)?,
                 quiet_until: r.get(5)?,
+                kind: kind(r.get(6)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -594,9 +706,11 @@ impl Db {
         Ok(())
     }
 
-    pub fn count_suggested(&self) -> Result<i64> {
+    /// To-dos that wait for a yes or no: suggested ones and those that seem done.
+    pub fn count_undecided(&self) -> Result<i64> {
         Ok(self.conn().query_row(
-            "SELECT count(*) FROM todos WHERE status = 'suggested' AND same_as IS NULL",
+            "SELECT count(*) FROM todos WHERE same_as IS NULL AND (status = 'suggested'
+               OR status = 'open' AND done_quote IS NOT NULL AND NOT done_no)",
             [],
             |r| r.get(0),
         )?)
@@ -634,6 +748,10 @@ fn every(column: Option<String>) -> Option<Every> {
     column.as_deref().and_then(Every::parse)
 }
 
+fn kind(column: String) -> Kind {
+    Kind::parse(&column)
+}
+
 fn insert(
     tx: &Transaction,
     item: i64,
@@ -642,8 +760,8 @@ fn insert(
     status: Status,
 ) -> rusqlite::Result<i64> {
     tx.execute(
-        "INSERT INTO todos (item_id, title, due, due_time, repeat, repeat_from, quote, status, quiet_until)
-         VALUES (?1, ?2, ?3, ?4, ?5, iif(?5 IS NULL, NULL, ?3), ?6, ?7, ?8)",
+        "INSERT INTO todos (item_id, title, due, due_time, repeat, repeat_from, quote, status, quiet_until, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, iif(?5 IS NULL, NULL, ?3), ?6, ?7, ?8, ?9)",
         params![
             item,
             f.title,
@@ -652,7 +770,8 @@ fn insert(
             f.every.map(Every::as_str),
             quote,
             status.as_str(),
-            Utc::now().timestamp()
+            Utc::now().timestamp(),
+            f.kind.as_str()
         ],
     )?;
     Ok(tx.last_insert_rowid())
@@ -678,9 +797,9 @@ fn follow(tx: &Transaction, id: i64, today: NaiveDate) -> Result<()> {
     if let Some(next) = every.next(start, due, today) {
         tx.execute(
             "INSERT INTO todos (item_id, title, due, due_time, repeat, repeat_from, remind_before,
-                                quote, status, edited, follows, quiet_until)
+                                quote, status, edited, follows, quiet_until, kind)
              SELECT item_id, title, ?2, due_time, repeat, repeat_from, remind_before,
-                    quote, 'open', edited, id, ?3 FROM todos WHERE id = ?1",
+                    quote, 'open', edited, id, ?3, kind FROM todos WHERE id = ?1",
             params![id, next.to_string(), Utc::now().timestamp()],
         )?;
     }
@@ -739,6 +858,7 @@ mod tests {
             url: "https://outlook.office.com/x".into(),
             sent_at,
             bulk: false,
+            mine: false,
         }
     }
     fn batch(messages: Vec<Message>, cursor: &str) -> Batch {
@@ -774,7 +894,7 @@ mod tests {
         let db = Db::memory();
         db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", None, None)]).unwrap();
+        db.finish(id, &[found("A", None, None)], &[]).unwrap();
         db.store("c", &batch(vec![msg("1", 1)], "b")).unwrap();
         assert!(db.next_pending().unwrap().is_none());
         assert_eq!(db.todos().unwrap().len(), 1);
@@ -802,17 +922,17 @@ mod tests {
         db.store("c", &batch(vec![msg("1", 1), msg("2", 2)], "a"))
             .unwrap();
         let (id, m) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", Some("2026-12-23"), None)])
+        db.finish(id, &[found("A", Some("2026-12-23"), None)], &[])
             .unwrap();
         let todo = db.todos().unwrap()[0].id;
         assert_eq!(db.thread_todos(&m).unwrap().len(), 1);
 
-        db.finish(id, &[found("A", Some("2026-12-24"), Some(todo))])
+        db.finish(id, &[found("A", Some("2026-12-24"), Some(todo))], &[])
             .unwrap();
         assert_eq!(db.todos().unwrap()[0].due.as_deref(), Some("2026-12-24"));
 
         db.set_status(todo, Status::Dismissed).unwrap();
-        db.finish(id, &[found("A", Some("2026-12-25"), Some(todo))])
+        db.finish(id, &[found("A", Some("2026-12-25"), Some(todo))], &[])
             .unwrap();
         assert!(db.todos().unwrap().is_empty());
         assert_eq!(
@@ -875,21 +995,21 @@ mod tests {
         db.store("c", &batch(vec![msg("1", 1), elsewhere], "a"))
             .unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", None, None)]).unwrap();
+        db.finish(id, &[found("A", None, None)], &[]).unwrap();
         let first = db.todos().unwrap()[0].id;
 
         let (id, m) = db.next_pending().unwrap().unwrap();
-        assert_eq!(db.entries(id).unwrap().len(), 1);
-        db.finish(id, &[same("A again", Some("2026-12-23"), first)])
+        assert_eq!(db.entries(id, false).unwrap().len(), 1);
+        db.finish(id, &[same("A again", Some("2026-12-23"), first)], &[])
             .unwrap();
         let todos = db.todos().unwrap();
         assert_eq!((todos.len(), todos[0].also.len()), (1, 1));
         assert_eq!(todos[0].due.as_deref(), Some("2026-12-23"), "date is kept");
-        assert_eq!(db.count_suggested().unwrap(), 1);
+        assert_eq!(db.count_undecided().unwrap(), 1);
 
         // A reply in the second conversation moves the one on the list.
         let known = db.thread_todos(&m).unwrap()[0].id;
-        db.finish(id, &[found("A", Some("2026-12-24"), Some(known))])
+        db.finish(id, &[found("A", Some("2026-12-24"), Some(known))], &[])
             .unwrap();
         assert_eq!(db.todos().unwrap()[0].due.as_deref(), Some("2026-12-24"));
 
@@ -906,7 +1026,7 @@ mod tests {
             let db = Db::memory();
             db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
             let (id, _) = db.next_pending().unwrap().unwrap();
-            db.finish(id, &[found("A", Some("2026-12-23"), None)])
+            db.finish(id, &[found("A", Some("2026-12-23"), None)], &[])
                 .unwrap();
             let first = db.todos().unwrap()[0].id;
             db.set_status(first, before).unwrap();
@@ -927,11 +1047,11 @@ mod tests {
         db.store("c", &batch(vec![msg("1", 1), msg("2", 2)], "a"))
             .unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", None, None)]).unwrap();
+        db.finish(id, &[found("A", None, None)], &[]).unwrap();
         let first = db.todos().unwrap()[0].id;
         db.set_status(first, Status::Done).unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[same("B", None, first)]).unwrap();
+        db.finish(id, &[same("B", None, first)], &[]).unwrap();
         assert_eq!(db.todos().unwrap()[0].title, "B");
     }
 
@@ -990,7 +1110,7 @@ mod tests {
         db.store("c", &batch(vec![chat("1", 0)], "a")).unwrap();
         let (id, m) = db.next_pending().unwrap().unwrap();
         assert_eq!(m.context, "Vorher");
-        db.finish(id, &[found("A", None, None)]).unwrap();
+        db.finish(id, &[found("A", None, None)], &[]).unwrap();
         let later = chat("2", CHAT_REMEMBERS_SECS + 1);
         assert_eq!(db.thread_todos(&later).unwrap().len(), 1, "still open");
         let todo = db.todos().unwrap()[0].id;
@@ -1021,7 +1141,7 @@ mod tests {
             time: Some("14:00".into()),
             ..found("A", Some(due), None)
         };
-        db.finish(id, &[f]).unwrap();
+        db.finish(id, &[f], &[]).unwrap();
         let todo = db.todos().unwrap()[0].id;
         db.set_status(todo, Status::Open).unwrap();
         todo
@@ -1062,14 +1182,14 @@ mod tests {
         let next = known[0].id;
         db.store("c", &batch(vec![msg("2", 2)], "b")).unwrap();
         let (item, _) = db.next_pending().unwrap().unwrap();
-        db.finish(item, &[found("A", Some("2026-12-30"), Some(next))])
+        db.finish(item, &[found("A", Some("2026-12-30"), Some(next))], &[])
             .unwrap();
         let todos = db.todos().unwrap();
         assert_eq!(
             (todos.len(), todos[0].due.as_deref()),
             (1, Some("2027-01-04"))
         );
-        assert!(db.entries(0).unwrap()[0].repeat);
+        assert!(db.entries(0, false).unwrap()[0].repeat);
 
         // Undo while something hangs below the next one.
         db.add("note", TYPED, 5).unwrap();
@@ -1094,7 +1214,7 @@ mod tests {
         let (item, _) = db.next_pending().unwrap().unwrap();
         db.refine(item, false, &[found("x", Some("2026-12-23"), None)])
             .unwrap();
-        db.finish(item, &[found("x", Some("2026-12-24"), Some(todo))])
+        db.finish(item, &[found("x", Some("2026-12-24"), Some(todo))], &[])
             .unwrap();
         let t = &db.todos().unwrap()[0];
         assert_eq!(t.due.as_deref(), Some("2027-01-05"));
@@ -1155,7 +1275,7 @@ mod tests {
         let db = Db::memory();
         db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", Some("2027-01-05"), None)])
+        db.finish(id, &[found("A", Some("2027-01-05"), None)], &[])
             .unwrap();
         assert!(db.due().unwrap().is_empty(), "still a suggestion");
         let todo = db.todos().unwrap()[0].id;
@@ -1175,7 +1295,7 @@ mod tests {
         db.store("c", &batch(vec![msg("1", 1), msg("2", 2)], "a"))
             .unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", Some("2026-12-23"), None)])
+        db.finish(id, &[found("A", Some("2026-12-23"), None)], &[])
             .unwrap();
         let first = db.todos().unwrap()[0].id;
         let (id, _) = db.next_pending().unwrap().unwrap();
@@ -1183,7 +1303,7 @@ mod tests {
             every: Some(Every::Week),
             ..same("A", Some("2026-12-28"), first)
         };
-        db.finish(id, &[weekly]).unwrap();
+        db.finish(id, &[weekly], &[]).unwrap();
         let t = &db.todos().unwrap()[0];
         assert_eq!((t.id, t.repeat), (first, Some(Every::Week)));
         assert_eq!(t.due.as_deref(), Some("2026-12-28"));
@@ -1195,7 +1315,7 @@ mod tests {
         db.store("c", &batch(vec![msg("1", 1), msg("2", 2)], "a"))
             .unwrap();
         let (id, _) = db.next_pending().unwrap().unwrap();
-        db.finish(id, &[found("A", None, None)]).unwrap();
+        db.finish(id, &[found("A", None, None)], &[]).unwrap();
         assert_eq!(db.forget_before(100).unwrap(), 1);
         assert_eq!(db.todos().unwrap()[0].quote, "Bitte schicken");
         assert_eq!(db.next_pending().unwrap().unwrap().1.body, "Bitte schicken");
@@ -1210,5 +1330,112 @@ mod tests {
         };
         db.store("c", &batch(vec![m], "a")).unwrap();
         assert_eq!(db.count_pending().unwrap(), 0);
+    }
+
+    fn with_todo(title: &str, due: Option<&str>) -> (Db, i64) {
+        let db = Db::memory();
+        db.store("c", &batch(vec![msg("1", 1)], "a")).unwrap();
+        let (id, _) = db.next_pending().unwrap().unwrap();
+        db.finish(id, &[found(title, due, None)], &[]).unwrap();
+        let todo = db.todos().unwrap()[0].id;
+        (db, todo)
+    }
+    /// The next message of the thread, read with this result.
+    fn then(db: &Db, id: &str, at: i64, found: &[Found], settled: &[Settled]) {
+        db.store("c", &batch(vec![msg(id, at)], "a")).unwrap();
+        let (item, _) = db.next_pending().unwrap().unwrap();
+        db.finish(item, found, settled).unwrap();
+    }
+    fn done(id: i64) -> Settled {
+        Settled {
+            id,
+            quote: "ist raus".into(),
+        }
+    }
+
+    #[test]
+    fn what_seems_done_stays_until_the_user_says_so() {
+        let (db, todo) = with_todo("A", None);
+        db.set_status(todo, Status::Open).unwrap();
+        assert_eq!(db.count_undecided().unwrap(), 0);
+        then(&db, "2", 2, &[], &[done(todo)]);
+        let t = db.todos().unwrap().remove(0);
+        assert_eq!(
+            (t.status.as_str(), t.settled.as_deref()),
+            ("open", Some("ist raus"))
+        );
+        assert_eq!(db.count_undecided().unwrap(), 1);
+        db.decline(todo, true).unwrap();
+        assert_eq!(db.todos().unwrap()[0].settled, None);
+        // A later message may ask once more; a new request ends that.
+        then(&db, "3", 3, &[], &[done(todo)]);
+        assert!(db.todos().unwrap()[0].settled.is_some());
+        then(&db, "4", 4, &[found("A", None, Some(todo))], &[]);
+        assert_eq!(db.todos().unwrap()[0].settled, None);
+    }
+
+    #[test]
+    fn only_what_was_open_before_can_be_settled() {
+        let (db, todo) = with_todo("A", None);
+        let ids = |m: &Message| {
+            let open = db.open_in_thread(m).unwrap();
+            open.iter().map(|k| k.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&msg("2", 2)), [todo]);
+        assert!(ids(&msg("0", 0)).is_empty(), "sent before it was asked for");
+        let other = Message {
+            thread_id: "x".into(),
+            ..msg("2", 2)
+        };
+        assert!(ids(&other).is_empty());
+        // Merged into the user's own note, the note is what gets settled.
+        let note = db.add("A", TYPED, 1).unwrap();
+        let (item, _) = db.next_pending().unwrap().unwrap();
+        let twin = Found {
+            same_as: Some(todo),
+            ..found("A", None, None)
+        };
+        db.refine(item, false, &[twin]).unwrap();
+        assert_eq!(ids(&msg("2", 2)), [note]);
+        db.set_status(note, Status::Done).unwrap();
+        assert!(ids(&msg("2", 2)).is_empty());
+    }
+
+    #[test]
+    fn waiting_is_kept_apart() {
+        let (db, _) = with_todo("A", None);
+        let wait = Found {
+            kind: Kind::Waiting,
+            ..found("Vertrag von Jana", Some("2026-12-23"), None)
+        };
+        then(&db, "2", 2, &[wait], &[]);
+        assert_eq!(db.entries(0, false).unwrap().len(), 1);
+        let waiting = db.entries(0, true).unwrap();
+        assert_eq!((waiting.len(), waiting[0].due.as_ref()), (1, None));
+        assert!(db.answered(&msg("x", 1)).unwrap());
+        let mine = Message {
+            mine: true,
+            ..msg("3", 9)
+        };
+        db.store("c", &batch(vec![mine], "a")).unwrap();
+        assert!(!db.answered(&msg("x", 2)).unwrap(), "own mail is no answer");
+        assert!(db.next_pending().unwrap().unwrap().1.mine);
+    }
+
+    #[test]
+    fn postponing_one_date_keeps_the_rhythm() {
+        let (db, todo) = with_todo("A", None);
+        let weekly = Schedule {
+            due: Some(day("2026-12-28")),
+            repeat: Some(Every::Week),
+            ..Default::default()
+        };
+        db.set_status(todo, Status::Open).unwrap();
+        db.schedule(todo, &weekly).unwrap();
+        db.postpone(todo, Some(day("2026-12-29"))).unwrap();
+        assert_eq!(db.todos().unwrap()[0].due.as_deref(), Some("2026-12-29"));
+        db.set_status_on(todo, Status::Done, day("2026-12-29"))
+            .unwrap();
+        assert_eq!(db.todos().unwrap()[0].due.as_deref(), Some("2027-01-04"));
     }
 }

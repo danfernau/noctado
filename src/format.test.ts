@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agoLabel, dueLabel, isoDay, leftLabel, scheduleLabel } from "./format";
+import { agoLabel, dueLabel, isoDay, leftLabel, rowLabel, scheduleLabel } from "./format";
 
 const now = new Date(2026, 11, 22, 23, 30);
 
@@ -23,6 +23,13 @@ test("date, time and rhythm in one line", () => {
   expect(scheduleLabel({ due: "2026-12-28", time: null, repeat: "week" }, now)).toBe("Mo, wöchentlich");
 });
 
+test("rows do not repeat their heading", () => {
+  const s = { due: "2026-12-22", time: "14:00", repeat: "week" as const };
+  expect(rowLabel(s, "Heute", now)).toBe("14:00, wöchentlich");
+  expect(rowLabel({ ...s, due: "2026-12-20" }, "Überfällig", now)).toBe("20. Dez.");
+  expect(rowLabel(s, "Vorschläge", now)).toBe("Heute 14:00, wöchentlich");
+});
+
 test("the day is local, also late in the evening", () => {
   expect(isoDay(now)).toBe("2026-12-22");
 });
@@ -31,6 +38,8 @@ test("time since last check", () => {
   expect(agoLabel(1000, 1_030_000)).toBe("gerade eben");
   expect(agoLabel(1000, 1_120_000)).toBe("vor 2 min");
   expect(agoLabel(1000, 8_300_000)).toBe("vor 2 h");
+  expect(agoLabel(0, 86_400_000)).toBe("vor 1 Tag");
+  expect(agoLabel(0, 3 * 86_400_000)).toBe("vor 3 Tagen");
 });
 
 test("time left of the download", () => {

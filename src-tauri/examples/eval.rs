@@ -69,6 +69,7 @@ async fn main() {
                 url: String::new(),
                 sent_at: sent.timestamp(),
                 bulk: false,
+                mine: false,
             };
             let own = c.source == "typed";
             let ((system, user), schema) = if own {

@@ -2,7 +2,14 @@
 function run([command, arg]) {
   const mail = Application("Mail");
   if (!mail.running()) return "null";
-  const boxes = () => mail.inbox.mailboxes();
+  const inboxes = () => mail.inbox.mailboxes();
+  const boxes = () => {
+    let sent = [];
+    try {
+      sent = mail.sentMailbox.mailboxes();
+    } catch {} // no account that keeps sent mail; the inbox still works
+    return [...inboxes(), ...sent];
+  };
 
   if (command === "name") {
     const names = mail.accounts().map((a) => a.fullName());
@@ -10,6 +17,7 @@ function run([command, arg]) {
   }
 
   if (command === "list") {
+    const received = inboxes().length;
     const since = new Date(Number(arg) * 1000);
     const found = boxes().flatMap((box, i) =>
       box.messages
@@ -17,7 +25,7 @@ function run([command, arg]) {
         .id()
         .map((id) => {
           try {
-            return { box: i, id, message_id: box.messages.byId(id).messageId() || "" };
+            return { box: i, id, message_id: box.messages.byId(id).messageId() || "", sent: i >= received };
           } catch {
             return null; // moved away in the meantime
           }

@@ -2,7 +2,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, connected, type Status, type Todo, type View } from "./api";
 import { type Mode, NewTodo } from "./NewTodo";
 import { Schedule } from "./Schedule";
-import { agoLabel, scheduleLabel, sourceLabel } from "./format";
+import { agoLabel, rowLabel, scheduleLabel, sourceLabel } from "./format";
+import { groups, nextMonday, tomorrow } from "./groups";
 
 /** Click into the text to change it. Enter or leaving saves, Esc brings the old one back. */
 function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }) {
@@ -34,7 +35,16 @@ function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }
   );
 }
 
-type Undo = { id: number; from: Status; text: string };
+type Undo = { id: number; text: string; back: () => Promise<unknown> };
+
+const isDone = (t: Todo) => t.settled !== null || t.status === "open";
+const acceptLabel = (t: Todo) => (isDone(t) ? "Erledigt" : "Annehmen");
+
+function who(t: Todo): string {
+  if (!t.author) return "Von dir";
+  if (t.kind === "waiting") return `Von dir an ${t.author}`;
+  return t.kind === "promised" ? `Zugesagt an ${t.author}` : t.author;
+}
 
 export function List({
   view,
@@ -43,6 +53,7 @@ export function List({
   adding,
   onAdd,
   onSetup,
+  onLog,
 }: {
   view: View;
   selected?: number;
@@ -50,8 +61,12 @@ export function List({
   adding?: Mode;
   onAdd: (mode?: Mode) => void;
   onSetup: () => void;
+  onLog: () => void;
 }) {
-  const { todos, speech } = view;
+  const { speech } = view;
+  // The keys follow the order on the screen.
+  const sections = groups(view.todos);
+  const todos = sections.flatMap((s) => s.todos);
   const [editing, setEditing] = useState<number>();
   const [undo, setUndo] = useState<Undo[]>([]);
   const [error, setError] = useState<string>();
@@ -78,24 +93,31 @@ export function List({
     action.catch((e) => setError(String(e)));
   }
 
-  function move(todo: Todo, to: Status, text: string) {
+  function act(todo: Todo, text: string, action: Promise<unknown>, back: Undo["back"]) {
     if (todo.id === current?.id) setSelected((todos[index + 1] ?? todos[index - 1])?.id);
-    setUndo((u) => [...u, { id: todo.id, from: todo.status, text }]);
+    setUndo((u) => [...u, { id: todo.id, text, back }]);
     setToast(true);
-    run(api.setStatus(todo.id, to));
+    run(action);
   }
-  const accept = (t: Todo) =>
-    t.status === "suggested" ? move(t, "open", "Angenommen.") : move(t, "done", "Erledigt.");
+  const move = (t: Todo, to: Status, text: string) =>
+    act(t, text, api.setStatus(t.id, to), () => api.setStatus(t.id, t.status));
+  const accept = (t: Todo) => (isDone(t) ? move(t, "done", "Erledigt.") : move(t, "open", "Angenommen."));
   const dismiss = (t: Todo) => {
-    if (t.status === "suggested") move(t, "dismissed", "Verworfen.");
+    if (t.settled !== null) act(t, "Bleibt offen.", api.declineDone(t.id, true), () => api.declineDone(t.id, false));
+    else if (t.status === "suggested") move(t, "dismissed", "Verworfen.");
   };
+  const postpone = (t: Todo, due: string, text: string) => {
+    if (t.due !== due) act(t, text, api.postpone(t.id, due), () => api.postpone(t.id, t.due));
+  };
+  const toTomorrow = (t: Todo) => postpone(t, tomorrow(), "Auf morgen verschoben.");
+  const toNextWeek = (t: Todo) => postpone(t, nextMonday(), "Auf Montag verschoben.");
   function revert() {
     const last = undo.at(-1);
     if (!last) return;
     setUndo((u) => u.slice(0, -1));
     setToast(false);
     setSelected(last.id);
-    run(api.setStatus(last.id, last.from));
+    run(last.back());
   }
 
   // The hint makes room for the status again; Z keeps working.
@@ -111,7 +133,7 @@ export function List({
     // The date form keeps its own keys. After a click beside it the others still work,
     // except those of the actions it hides.
     if (e.target instanceof Element && e.target.closest(".schedule")) return;
-    if (current && editing === current.id && ["enter", "x", "d", "o"].includes(e.key.toLowerCase())) return;
+    if (current && editing === current.id && ["enter", "x", "d", "o", "m", "w"].includes(e.key.toLowerCase())) return;
     // A focused button handles its own Enter; a held key must not clear the whole list.
     if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
     const key = e.key.toLowerCase();
@@ -121,6 +143,8 @@ export function List({
     else if (key === "enter" && current) accept(current);
     else if (key === "x" && current) dismiss(current);
     else if (key === "d" && current) setEditing(current.id);
+    else if (key === "m" && current) toTomorrow(current);
+    else if (key === "w" && current) toNextWeek(current);
     else if (key === "o" && original) run(api.openSource(original.id));
     else if (key === "z") revert();
     else if (key === "n") onAdd("type");
@@ -138,34 +162,31 @@ export function List({
     list.current?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
   }, [current?.id]);
 
-  const group = (status: Todo["status"], name: string) => {
-    const rows = todos.filter((t) => t.status === status);
-    return rows.length > 0 ? (
-      <>
-        <h2>{name}</h2>
-        <ul>
-          {rows.map((t) => (
-            <li key={t.id} aria-current={t.id === current?.id} onClick={() => setSelected(t.id)}>
-              <button
-                className={`dot ${t.status}`}
-                tabIndex={-1}
-                aria-label={`${t.status === "suggested" ? "Annehmen" : "Erledigt"}: ${t.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  e.currentTarget.blur();
-                  accept(t);
-                }}
-              />
-              <span className="title">{t.title}</span>
-              <span className="meta">
-                {[sourceLabel(t.source), scheduleLabel(t)].filter(Boolean).join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </>
-    ) : null;
-  };
+  const rows = sections.map((s) => (
+    <section key={s.name}>
+      <h2>{s.name}</h2>
+      <ul>
+        {s.todos.map((t) => (
+          <li key={t.id} aria-current={t.id === current?.id} onClick={() => setSelected(t.id)}>
+            <button
+              className={`dot ${t.settled !== null ? "settled" : t.status}`}
+              tabIndex={-1}
+              aria-label={`${acceptLabel(t)}: ${t.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                e.currentTarget.blur();
+                accept(t);
+              }}
+            />
+            <span className="title">{t.title}</span>
+            <span className="meta">
+              {[sourceLabel(t.source), rowLabel(t, s.name)].filter(Boolean).join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
 
   const add = adding ? (
     <NewTodo
@@ -195,28 +216,42 @@ export function List({
       {current ? (
         <main className="cols">
           <div className="list" ref={list}>
-            {group("suggested", "Vorschläge")}
-            {group("open", "Offen")}
+            {rows}
           </div>
           <aside>
-            <p className="who">{[current.author || "Von dir", sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
+            <p className="who">{[who(current), sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
             <Title key={`${current.id} ${current.title}`} todo={current} onSave={(title) => run(api.renameTodo(current.id, title))} />
             {!current.author || current.quote === current.title ? null : <p className="quote">„{current.quote}“</p>}
+            {current.settled !== null ? (
+              <p className="settled">
+                Scheint erledigt: „{current.settled}“
+              </p>
+            ) : null}
             {current.id === editing ? (
               <Schedule key={current.id} todo={current} usual={view.remind_before} usualTime={view.remind_at} onClose={() => setEditing(undefined)} />
             ) : (
               <div className="acts">
                 <button onClick={() => accept(current)}>
-                  <kbd>↵</kbd> {current.status === "suggested" ? "Annehmen" : "Erledigt"}
+                  <kbd>↵</kbd> {acceptLabel(current)}
                 </button>
-                {current.status === "suggested" ? (
+                {current.settled !== null || current.status === "suggested" ? (
                   <button onClick={() => dismiss(current)}>
-                    <kbd>X</kbd> Verwerfen
+                    <kbd>X</kbd> {current.settled !== null ? "Noch offen" : "Verwerfen"}
                   </button>
                 ) : null}
                 <button onClick={() => setEditing(current.id)}>
-                  <kbd>D</kbd> {scheduleLabel(current) || "Datum setzen"}
+                  <kbd>D</kbd> {scheduleLabel(current) ? `${current.kind === "waiting" ? "Nachfragen: " : ""}${scheduleLabel(current)}` : "Datum setzen"}
                 </button>
+                {current.due === tomorrow() ? null : (
+                  <button onClick={() => toTomorrow(current)}>
+                    <kbd>M</kbd> Auf morgen
+                  </button>
+                )}
+                {current.due === nextMonday() ? null : (
+                  <button onClick={() => toNextWeek(current)}>
+                    <kbd>W</kbd> Auf nächste Woche
+                  </button>
+                )}
                 {original ? (
                   <button onClick={() => run(api.openSource(original.id))}>
                     <kbd>O</kbd> Original öffnen
@@ -250,7 +285,7 @@ export function List({
           Neue Vorschläge erscheinen hier von selbst.
         </main>
       )}
-      <Footer view={view} error={error} undo={toast ? undo.at(-1) : undefined} onUndo={revert} onSetup={onSetup} />
+      <Footer view={view} error={error} undo={toast ? undo.at(-1) : undefined} onUndo={revert} onSetup={onSetup} onLog={onLog} />
     </>
   );
 }
@@ -261,8 +296,9 @@ function Footer(p: {
   undo?: Undo;
   onUndo: () => void;
   onSetup: () => void;
+  onLog: () => void;
 }) {
-  const { live, waiting, model_ready } = p.view;
+  const { live, waiting, failed, model_ready } = p.view;
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000);
@@ -282,6 +318,8 @@ function Footer(p: {
         live.error ??
         (waiting > 0
           ? `Liest ${waiting} ${waiting === 1 ? "Nachricht" : "Nachrichten"} …`
+          : failed > 0
+            ? `${failed} ${failed === 1 ? "Nachricht" : "Nachrichten"} nicht lesbar.`
           : live.checked_at
             ? `Läuft lokal. Zuletzt geprüft ${agoLabel(live.checked_at)}`
             : "Läuft lokal."));
@@ -294,6 +332,8 @@ function Footer(p: {
         </button>
       ) : broken ? (
         <button onClick={p.onSetup}>Einrichten</button>
+      ) : failed > 0 && waiting === 0 ? (
+        <button onClick={p.onLog}>Ansehen</button>
       ) : null}
     </footer>
   );

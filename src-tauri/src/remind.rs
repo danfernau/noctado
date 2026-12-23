@@ -8,6 +8,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Ti
 
 use crate::db::Due;
 use crate::error::{Error, Result};
+use crate::extract::Kind;
 use crate::pipeline::{Core, REMIND_AT, REMIND_BEFORE};
 
 const EVERY: Duration = Duration::from_secs(20);
@@ -94,7 +95,7 @@ fn notes(todos: &[Due], now: DateTime<Local>, defaults: &Defaults) -> (Vec<i64>,
         .map(|(t, at)| Note {
             id: Some(t.id),
             title: t.title.clone(),
-            body: words(at, t.time.is_some(), now.naive_local()),
+            body: words(at, t, now.naive_local()),
         })
         .collect();
     (ids, notes)
@@ -128,15 +129,20 @@ fn unix(local: NaiveDateTime) -> i64 {
         .map_or(i64::MAX, |d| d.timestamp())
 }
 
-fn words(at: NaiveDateTime, timed: bool, now: NaiveDateTime) -> String {
+fn words(at: NaiveDateTime, t: &Due, now: NaiveDateTime) -> String {
+    // Somebody else has to act, the user can only ask.
+    let waiting = t.kind == Kind::Waiting;
     let days = (at.date() - now.date()).num_days();
     let day = match days {
+        ..=0 if waiting => return "Noch offen. Nachfragen?".into(),
         ..0 => return format!("Überfällig seit {}", at.format("%d.%m.")),
         0 => "Heute".to_string(),
         1 => "Morgen".to_string(),
         _ => at.format("Am %d.%m.").to_string(),
     };
-    if timed {
+    if waiting {
+        format!("{day} erwartet")
+    } else if t.time.is_some() {
         format!("{day} um {} fällig", at.format("%H:%M"))
     } else {
         format!("{day} fällig")
@@ -174,6 +180,7 @@ mod tests {
             due: due.into(),
             time: time.map(Into::into),
             before,
+            kind: Kind::Asked,
             quiet_until: at(quiet).timestamp(),
         }
     }

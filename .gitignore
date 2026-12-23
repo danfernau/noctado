@@ -11,3 +11,5 @@ eval/*
 !eval/duplicates-*.json
 !eval/chats-*.jsonl
 !eval/repeat-*.jsonl
+!eval/settle-*.jsonl
+!eval/outgoing-*.jsonl

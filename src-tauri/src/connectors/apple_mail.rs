@@ -1,4 +1,4 @@
-//! Reads new mail out of the running Mail app, for every account set up there.
+//! Reads new mail, received and sent, out of the running Mail app, for every account set up there.
 //! Needs the user's one-time consent, no registration with a mail provider.
 
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use super::Message;
+use super::{Message, sent};
 use crate::error::{Error, Result};
 use crate::extract::{is_bulk, strip_history};
 
@@ -32,10 +32,17 @@ pub struct Ref {
     mailbox: usize,
     id: i64,
     message_id: String,
+    #[serde(default)]
+    sent: bool,
 }
 
 impl Ref {
     pub fn external_id(&self) -> String {
+        let id = self.plain_id();
+        if self.sent { format!("sent:{id}") } else { id }
+    }
+
+    fn plain_id(&self) -> String {
         if self.message_id.is_empty() {
             format!("local-{}", self.id)
         } else {
@@ -65,7 +72,7 @@ impl AppleMail {
         self.ask("name", "").await
     }
 
-    /// Inbox messages received after `since`, without their content.
+    /// Messages received or sent after `since`, without their content.
     pub async fn list(&self, since: i64) -> Result<Vec<Ref>> {
         self.ask("list", &since.to_string()).await
     }
@@ -120,13 +127,47 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
     let from = mail.from().and_then(|f| f.first());
     let address = from.and_then(|f| f.address()).unwrap_or_default();
     let author = from.and_then(|f| f.name()).unwrap_or(address);
-    let id = r.external_id();
+    let id = r.plain_id();
     // The first message of a conversation is the first one its replies refer to.
     let thread = [mail.references(), mail.in_reply_to()]
         .into_iter()
         .flatten()
         .find_map(|ids| ids.first())
         .map(str::to_string);
+    if r.sent {
+        let to: Vec<(String, String)> = mail
+            .to()
+            .into_iter()
+            .flat_map(|to| to.mailboxes())
+            .map(|a| {
+                let address = a.address().unwrap_or_default();
+                (a.name().unwrap_or(address).into(), address.into())
+            })
+            .collect();
+        let files: Vec<&str> = mail
+            .attachments()
+            .filter_map(|a| a.attachment_name())
+            .collect();
+        return Some(sent(
+            Message {
+                source: SOURCE.into(),
+                thread_id: thread.unwrap_or_else(|| id.clone()),
+                subject: mail.subject().unwrap_or_default().into(),
+                body,
+                context: if files.is_empty() {
+                    String::new()
+                } else {
+                    format!("Attachments: {}", files.join(", "))
+                },
+                url: link(&r.message_id),
+                sent_at: m.received,
+                external_id: id,
+                ..Default::default()
+            },
+            address,
+            &to,
+        ));
+    }
     let list = mail.headers().contains("List-Unsubscribe");
     Some(Message {
         source: SOURCE.into(),
@@ -139,6 +180,7 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
         url: link(&r.message_id),
         sent_at: m.received,
         external_id: id,
+        mine: false,
     })
 }
 
@@ -168,6 +210,7 @@ mod tests {
             mailbox: 0,
             id,
             message_id: message_id.into(),
+            sent: false,
         }
     }
     fn mail(headers: &str, body: &str) -> Mail {
@@ -207,6 +250,28 @@ mod tests {
         assert_eq!(reply.author, "Roth, Jana");
         let answer = message(&re(3, "d@x"), &mail("in-reply-to:\r\n <a@x>\r\n", "Hi"), 0).unwrap();
         assert_eq!(answer.thread_id, "a@x");
+    }
+
+    #[test]
+    fn sent_mail_answers_in_the_same_thread() {
+        let r = Ref {
+            sent: true,
+            ..re(1, "s@x")
+        };
+        let to = "To: \"Meier, Paul\" <paul@x.de>\r\nIn-Reply-To: <a@x>\r\n";
+        let m = message(&r, &mail(to, "Anbei."), 0).unwrap();
+        assert_eq!((&m.author[..], m.mine), ("Meier, Paul", true));
+        assert_eq!((&m.external_id[..], &m.thread_id[..]), ("sent:s@x", "a@x"));
+        assert!(!m.bulk);
+        // The first mail of a conversation: answers refer to its real id.
+        let first = message(&r, &mail("To: paul@x.de\r\n", "Hi"), 0).unwrap();
+        assert_eq!(first.thread_id, "s@x");
+        // To oneself: read from the inbox instead.
+        assert!(
+            message(&r, &mail("To: Jana@firma.de\r\n", "Hi"), 0)
+                .unwrap()
+                .bulk
+        );
     }
 
     #[test]
@@ -251,6 +316,8 @@ mod tests {
         let count = |f: fn(&Message) -> bool| all.iter().filter(|m| f(m)).count();
         println!("{} read, {:?}", all.len(), start.elapsed());
         println!("bulk {}", count(|m| m.bulk));
+        println!("sent {}", count(|m| m.mine));
+        println!("sent and read {}", count(|m| m.mine && !m.bulk));
         println!("no text {}", count(|m| m.body.is_empty()));
         println!("no author {}", count(|m| m.author.is_empty()));
         println!("no subject {}", count(|m| m.subject.is_empty()));

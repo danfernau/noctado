@@ -2,13 +2,16 @@ pub mod connectors;
 pub mod db;
 pub mod error;
 pub mod extract;
+pub mod history;
 mod keychain;
 pub mod llm;
 pub mod model;
+pub mod outgoing;
 pub mod pipeline;
 mod remind;
 pub mod repeat;
 pub mod same;
+pub mod settle;
 mod speech;
 #[cfg(test)]
 mod testserver;
@@ -28,10 +31,11 @@ use connectors::microsoft::{Access, Graph};
 use connectors::{outlook, teams};
 use db::{Schedule, Status, TYPED, Todo, VOICE};
 use error::{Error, Result};
+use history::{Past, Quality, Read};
 use model::QWEN_4B;
 use pipeline::{
     ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, REMIND_AT, REMIND_BEFORE,
-    TEAMS, TEAMS_ME, TEAMS_SINCE, WELCOMED,
+    SENT_CURSOR, TEAMS, TEAMS_ME, TEAMS_SINCE, WELCOMED,
 };
 use speech::Speech;
 
@@ -41,6 +45,8 @@ type Nox<'a> = State<'a, Arc<Core>>;
 struct View {
     todos: Vec<Todo>,
     waiting: i64,
+    /// Messages that could not be read, until the user has seen them.
+    failed: i64,
     model_ready: bool,
     model_size: u64,
     client_id: Option<String>,
@@ -60,6 +66,7 @@ fn view(core: Nox, speech: State<Speech>) -> Result<View> {
     Ok(View {
         todos: core.db.todos()?,
         waiting: core.db.count_unread()?,
+        failed: core.db.count_failed()?,
         model_ready: model::installed(&core.models, &QWEN_4B).is_some(),
         model_size: QWEN_4B.size,
         client_id: core.db.get(CLIENT_ID)?,
@@ -137,6 +144,79 @@ fn notify(app: &AppHandle, note: remind::Note) -> Result<()> {
         .body(note.body)
         .show()
         .map_err(|e| Error::other(e.to_string()))
+}
+
+#[tauri::command]
+fn decline_done(core: Nox, id: i64, no: bool) -> Result<()> {
+    core.db.decline(id, no)?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn postpone(core: Nox, id: i64, due: Option<chrono::NaiveDate>) -> Result<()> {
+    core.db.postpone(id, due)?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn reopen_todo(core: Nox, id: i64) -> Result<()> {
+    core.db.reopen(id)?;
+    core.changed();
+    Ok(())
+}
+
+#[tauri::command]
+fn past_todos(core: Nox, query: String) -> Result<Vec<Past>> {
+    core.db.past(&query)
+}
+
+#[derive(Serialize)]
+struct Log {
+    messages: Vec<Read>,
+    quality: Vec<Quality>,
+}
+
+#[tauri::command]
+fn read_log(core: Nox, query: String) -> Result<Log> {
+    Ok(Log {
+        messages: core.db.read_log(&query)?,
+        quality: core.db.quality()?,
+    })
+}
+
+#[tauri::command]
+fn failures_seen(core: Nox) -> Result<()> {
+    if core.db.count_failed()? > 0 {
+        core.db.failures_seen()?;
+        core.changed();
+    }
+    Ok(())
+}
+
+/// Returns the id of the new to-do.
+#[tauri::command]
+fn todo_from_message(core: Nox, id: i64) -> Result<i64> {
+    let todo = core.db.add_from(id)?;
+    core.changed();
+    Ok(todo)
+}
+
+#[tauri::command]
+fn retry_message(core: Nox, id: i64) -> Result<()> {
+    core.db.retry(id)?;
+    core.changed();
+    core.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+fn open_message(core: Nox, id: i64) -> Result<()> {
+    match core.db.url_of_message(id)? {
+        Some(url) => open_link(&url),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -241,6 +321,7 @@ async fn login_outlook(core: &Core, client_id: &str) -> Result<()> {
     keychain::save("outlook", graph.refresh_token())?;
     if core.db.get(ACCOUNT)?.as_deref() != Some(&me.address) {
         core.db.set(CURSOR, None)?;
+        core.db.set(SENT_CURSOR, None)?;
     }
     core.db.set(CLIENT_ID, Some(client_id))?;
     core.db.set(MY_NAME, Some(&me.name))?;
@@ -300,6 +381,7 @@ async fn disconnect_outlook(core: Nox<'_>) -> Result<()> {
     keychain::clear("outlook")?;
     core.db.set(ACCOUNT, None)?;
     core.db.set(CURSOR, None)?;
+    core.db.set(SENT_CURSOR, None)?;
     core.update(|l| l.outlook_error = None);
     Ok(())
 }
@@ -431,6 +513,15 @@ pub fn run() {
             set_reminders,
             test_reminder,
             split_todo,
+            decline_done,
+            postpone,
+            reopen_todo,
+            past_todos,
+            read_log,
+            failures_seen,
+            todo_from_message,
+            retry_message,
+            open_message,
             check_now,
             welcomed,
             open_source,
@@ -471,7 +562,7 @@ pub fn run() {
                     if let (Some(core), Some(tray)) =
                         (ui.try_state::<Arc<Core>>(), ui.tray_by_id("nox"))
                     {
-                        let n = core.db.count_suggested().unwrap_or(0);
+                        let n = core.db.count_undecided().unwrap_or(0);
                         let _ = tray.set_title((n > 0).then(|| n.to_string()));
                     }
                 }),

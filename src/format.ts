@@ -1,8 +1,8 @@
 import type { Every, Schedule } from "./api";
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 
-const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+export const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** "Heute", "Morgen", "Mi", "4. Jan"; past dates say so. */
 export function dueLabel(due: string | null, now = new Date()): string {
@@ -38,6 +38,16 @@ export const LEADS = [
   { minutes: 10_080, label: "1 Woche vorher" },
 ];
 
+/** The same below a heading that names the day already; what is overdue says since when. */
+export function rowLabel(s: Pick<Schedule, "due" | "time" | "repeat">, group: string, now = new Date()): string {
+  if (group === "Überfällig" && s.due) {
+    const [y, m, d] = s.due.split("-").map(Number) as [number, number, number];
+    return new Date(y, m - 1, d).toLocaleDateString("de", { day: "numeric", month: "short" });
+  }
+  if (group !== "Heute" && group !== "Morgen") return scheduleLabel(s, now);
+  return [s.time, REPEATS.find((r) => r.every === s.repeat)?.label].filter(Boolean).join(", ");
+}
+
 /** "Morgen 14:00, wöchentlich"; empty without a date. */
 export function scheduleLabel(s: Pick<Schedule, "due" | "time" | "repeat">, now = new Date()): string {
   if (!s.due) return "";
@@ -50,7 +60,9 @@ export function agoLabel(unix: number, now = Date.now()): string {
   const min = Math.floor((now / 1000 - unix) / 60);
   if (min < 1) return "gerade eben";
   if (min < 60) return `vor ${min} min`;
-  return `vor ${Math.floor(min / 60)} h`;
+  if (min < 1440) return `vor ${Math.floor(min / 60)} h`;
+  const days = Math.floor(min / 1440);
+  return days === 1 ? "vor 1 Tag" : `vor ${days} Tagen`;
 }
 
 export const gb = (bytes: number) =>

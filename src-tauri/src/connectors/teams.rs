@@ -176,7 +176,7 @@ impl Chat {
     /// Remembers the chat as read without any text.
     fn unreadable(&self) -> Option<Message> {
         let last = self.last_message_preview.as_ref()?;
-        Some(self.message(&last.id, last.created_date_time, &[], &[], false))
+        Some(self.message(&last.id, last.created_date_time, &[], &[]))
     }
 
     /// One message per day, because "tomorrow" depends on it, and per `MAX_BODY`.
@@ -198,30 +198,15 @@ impl Chat {
                 lines.extend(s);
             }
             let last = &rest[n - 1];
-            // Nothing by others means nobody asked for anything.
-            let asked = lines.iter().any(|l| l.author != ME);
             let from = before.len().saturating_sub(CONTEXT_LINES);
-            out.push(self.message(
-                &last.id,
-                last.created_date_time,
-                &before[from..],
-                &lines,
-                asked,
-            ));
+            out.push(self.message(&last.id, last.created_date_time, &before[from..], &lines));
             before.append(&mut lines);
             rest = &rest[n..];
         }
         out
     }
 
-    fn message(
-        &self,
-        id: &str,
-        at: DateTime<Utc>,
-        before: &[Said],
-        lines: &[Said],
-        asked: bool,
-    ) -> Message {
+    fn message(&self, id: &str, at: DateTime<Utc>, before: &[Said], lines: &[Said]) -> Message {
         let text = |lines: &[Said]| {
             let lines: Vec<_> = lines
                 .iter()
@@ -230,7 +215,9 @@ impl Chat {
             lines.join("\n")
         };
         let mut authors: Vec<&str> = Vec::new();
-        for l in lines {
+        // Only the user wrote something new: the other side is whoever spoke before.
+        let mine = !lines.is_empty() && lines.iter().all(|l| l.author == ME);
+        for l in if mine { before } else { lines } {
             if l.author != ME && !authors.contains(&l.author.as_str()) {
                 authors.push(&l.author);
             }
@@ -241,6 +228,8 @@ impl Chat {
             external_id: self.external_id(id),
             thread_id: self.id.clone(),
             author: match authors.len() {
+                0 if mine && topic.is_empty() => "Chat".into(),
+                0 if mine => topic.into(),
                 0..=2 => authors.join(", "),
                 n => format!("{} und {} weitere", authors[0], n - 1),
             },
@@ -257,7 +246,9 @@ impl Chat {
                 .filter(|u| u.starts_with("https://"))
                 .unwrap_or_default(),
             sent_at: at.timestamp(),
-            bulk: !asked,
+            // Nothing anyone wrote.
+            bulk: lines.is_empty(),
+            mine,
         }
     }
 }
@@ -320,6 +311,14 @@ pub fn asks_others(line: &str) -> bool {
     let (author, text) = line.split_once(": ").unwrap_or(("", line));
     let user = format!("@{ME}");
     author == ME || (text.starts_with('@') && !text.contains(&user))
+}
+
+/// The user's own lines of `Message::body`, without the marker.
+pub fn own_lines(body: &str) -> String {
+    let own = body
+        .lines()
+        .filter_map(|l| l.strip_prefix(ME)?.strip_prefix(": "));
+    own.collect::<Vec<_>>().join("\n")
 }
 
 /// Whether a failed check is about the login and not about one chat.
@@ -429,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_own_lines_bots_and_events_but_remembers_them() {
+    fn ignores_bots_and_events_but_remembers_them() {
         let mut call = line("4", "2026-12-22T12:03:00Z", "x", "");
         call["messageType"] = json!("unknownFutureValue");
         call["from"] = Value::Null;
@@ -439,8 +438,11 @@ mod tests {
         gone["deletedDateTime"] = json!("2026-12-22T12:02:00Z");
         let own = line("1", "2026-12-22T12:00:00Z", "ich", "Schick mir das Angebot");
         let got = one().messages(&[], &lines(vec![own, gone, bot, call]), "ich");
-        assert_eq!((got.len(), got[0].bulk), (1, true));
+        assert_eq!((got.len(), got[0].bulk, got[0].mine), (1, false, true));
         assert_eq!(got[0].external_id, "teams:c:4");
+        assert_eq!(got[0].body, "User: Schick mir das Angebot");
+        assert_eq!(got[0].own_words(), "Schick mir das Angebot");
+        assert_eq!(got[0].author, "Chat", "nobody else has spoken yet");
     }
 
     #[test]

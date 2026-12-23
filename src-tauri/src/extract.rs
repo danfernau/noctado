@@ -2,7 +2,7 @@
 //! treated as a claim and checked here before it reaches the database.
 
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Weekday};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::connectors::{Message, teams};
@@ -10,13 +10,43 @@ use crate::error::Result;
 use crate::repeat::{self, Every};
 
 /// About 2,500 tokens. Long mails put the request at the top.
-const MAX_BODY: usize = 8_000;
-const MAX_TODOS: usize = 5;
+pub(crate) const MAX_BODY: usize = 8_000;
+pub(crate) const MAX_TODOS: usize = 5;
 
 #[derive(Debug, Clone)]
 pub struct Existing {
     pub id: i64,
     pub title: String,
+    pub kind: Kind,
+}
+
+/// Why a to-do is on the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Somebody asked for it, or the user noted it.
+    #[default]
+    Asked,
+    /// The user said they would do it.
+    Promised,
+    /// Somebody else has to do it, the user waits for that.
+    Waiting,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Asked => "asked",
+            Self::Promised => "promised",
+            Self::Waiting => "waiting",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        [Self::Promised, Self::Waiting]
+            .into_iter()
+            .find(|k| k.as_str() == s)
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -40,6 +70,8 @@ pub struct Found {
     /// The same task on the list, from another conversation. Not the model's claim here.
     #[serde(skip)]
     pub same_as: Option<i64>,
+    #[serde(skip)]
+    pub kind: Kind,
 }
 
 const SYSTEM: &str = "\
@@ -178,7 +210,7 @@ pub fn own_check(raw: &str, m: &Message) -> Result<Vec<Found>> {
 }
 
 /// Checks date, time and rhythm against the text.
-fn date(f: &mut Found, source: &str, sent: NaiveDate) {
+pub(crate) fn date(f: &mut Found, source: &str, sent: NaiveDate) {
     let stated = |words: &Option<String>| {
         let words = words.clone().filter(|w| squash(w).len() > 1)?;
         source.contains(&squash(&words)).then_some(words)
@@ -266,14 +298,14 @@ fn next(day: Weekday, after: NaiveDate) -> Option<NaiveDate> {
         .find(|d| d.weekday() == day)
 }
 
-fn due_schema() -> Value {
+pub(crate) fn due_schema() -> Value {
     json!({ "anyOf": [
         { "type": "string", "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$" },
         { "type": "null" }
     ]})
 }
 
-fn calendar(from: NaiveDate) -> String {
+pub(crate) fn calendar(from: NaiveDate) -> String {
     (0..14)
         .filter_map(|n| from.checked_add_days(Days::new(n)))
         .enumerate()
@@ -502,7 +534,7 @@ fn local(unix: i64) -> DateTime<Local> {
         .with_timezone(&Local)
 }
 
-fn local_date(unix: i64) -> NaiveDate {
+pub(crate) fn local_date(unix: i64) -> NaiveDate {
     local(unix).date_naive()
 }
 
@@ -528,7 +560,7 @@ pub fn squash(s: &str) -> String {
         .collect()
 }
 
-fn clip(s: &str, max: usize) -> &str {
+pub(crate) fn clip(s: &str, max: usize) -> &str {
     s.char_indices().nth(max).map_or(s, |(i, _)| &s[..i])
 }
 
@@ -549,6 +581,7 @@ mod tests {
             // Tue 2026-12-22 12:00 UTC
             sent_at: 1_797_940_800,
             bulk: false,
+            mine: false,
         }
     }
     fn raw(title: &str, due: &str, quote: &str, id: &str) -> String {
@@ -578,6 +611,7 @@ mod tests {
                 .unwrap()
                 .timestamp(),
             bulk: false,
+            mine: false,
         }
     }
 
@@ -745,6 +779,7 @@ mod tests {
         let known = [Existing {
             id: 7,
             title: "Angebot schicken".into(),
+            kind: Kind::Asked,
         }];
         let q = "Denk bitte an das Angebot";
         assert_eq!(

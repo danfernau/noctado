@@ -1,0 +1,20 @@
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Hallo Ida, das Protokoll liegt am Donnerstag bei dir.", "sent": "2026-12-22", "known": [], "expect": [{"kind": "promised", "any": ["protokoll"], "due": "2026-12-24"}]}
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Hallo Ida, könnten Sie uns bitte die Maße mitteilen?", "sent": "2026-12-22", "known": [], "expect": [{"kind": "waiting", "any": ["maße"], "due": null}]}
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Hallo Ida, die Maße sind 40 x 60 cm.", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Hallo Ida, danke für die Einladung, ich bin dabei.", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Bin bis 4. Januar im Urlaub, in dringenden Fällen hilft Ben.", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ida Wolf", "source": "mail", "subject": "", "context": "", "body": "Ich habe den Vertrag unterschrieben und in die Post gegeben.", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Sam Reed", "source": "mail", "subject": "", "context": "", "body": "I'll prepare the report by Monday.", "sent": "2026-12-22", "known": [], "expect": [{"kind": "promised", "any": ["report"], "due": "2026-12-28"}]}
+{"author": "Sam Reed", "source": "mail", "subject": "", "context": "", "body": "Can you send me the latest numbers by tomorrow?", "sent": "2026-12-22", "known": [], "expect": [{"kind": "waiting", "any": ["numbers"], "due": "2026-12-23"}]}
+{"author": "Sam Reed", "source": "mail", "subject": "", "context": "", "body": "Great job on the launch!", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Sam Reed", "source": "mail", "subject": "", "context": "", "body": "Did you have a good weekend?", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Sam Reed", "source": "mail", "subject": "", "context": "", "body": "The report is ready, link below.", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "Ben Kurz: wer kann Ticket 88 machen?", "body": "User: übernehme ich, mach ich bis Donnerstag fertig", "sent": "2026-12-22", "known": [], "expect": [{"kind": "promised", "any": ["ticket", "88", "fertig"], "due": "2026-12-24"}]}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "User: kannst du mir die Zugangsdaten geben?", "sent": "2026-12-22", "known": [], "expect": [{"kind": "waiting", "any": ["zugangsdaten"], "due": null}]}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "User: kannst du mir die Zugangsdaten geben?\nBen Kurz: liegen in 1Password", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "User: bin gleich da", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "User: stimmt, sehe ich auch so", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "Ben Kurz: ich kümmere mich drum\nUser: top", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Ben Kurz", "source": "teams", "subject": "", "context": "", "body": "User: wie spät ist das Meeting nochmal?\nBen Kurz: 15 uhr", "sent": "2026-12-22", "known": [], "expect": []}
+{"author": "Hausverwaltung", "source": "mail", "subject": "", "context": "", "body": "Sehr geehrte Damen und Herren, die Heizung in der 3. Etage ist defekt. Bitte schicken Sie bis Montag einen Techniker.", "sent": "2026-12-22", "known": [], "expect": [{"kind": "waiting", "any": ["techniker", "heizung"], "due": "2026-12-28"}]}
+{"author": "Hausverwaltung", "source": "mail", "subject": "", "context": "", "body": "Vielen Dank, der Techniker war heute da.", "sent": "2026-12-22", "known": [], "expect": []}
