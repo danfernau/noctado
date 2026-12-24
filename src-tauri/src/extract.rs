@@ -468,34 +468,54 @@ pub fn check(raw: &str, m: &Message, known: &[Existing]) -> Result<Vec<Found>> {
 }
 
 /// Cuts the quoted history below a reply; those messages were read on their own.
-pub fn strip_history(body: &str) -> String {
+/// A forward keeps the one message it passes on, without what that one quotes.
+pub fn strip_history(subject: &str, body: &str) -> String {
+    let begins = |s: &str, with: &[&str]| with.iter().any(|p| s.starts_with(p));
+    let mut forward = begins(&subject.trim().to_lowercase(), &["fwd:", "fw:", "wg:"]);
+    let mut passed_on = false;
     let mut out: Vec<&str> = Vec::new();
-    let lines: Vec<&str> = body.lines().collect();
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
     for (i, line) in lines.iter().enumerate() {
-        let l = line.trim();
-        let low = l.to_lowercase();
-        let next = lines[i + 1..]
-            .iter()
-            .take(4)
-            .map(|l| l.trim().to_lowercase());
-        let header = (low.starts_with("from:") || low.starts_with("von:"))
-            && next.into_iter().any(|n| {
-                ["sent:", "gesendet:", "date:", "datum:"]
-                    .iter()
-                    .any(|p| n.starts_with(p))
-            });
+        // Some programs quote what they forward, others print *From:* in bold.
+        let bare = |l: &str| {
+            let l = l.strip_prefix('>').filter(|_| forward).unwrap_or(l);
+            l.trim().trim_start_matches('*').to_lowercase()
+        };
+        let low = bare(line);
+        if begins(
+            low.trim_start_matches(['-', ' ']),
+            &[
+                "begin forwarded message",
+                "forwarded message",
+                "anfang der weitergeleiteten nachricht",
+                "weitergeleitete nachricht",
+            ],
+        ) {
+            forward = true;
+            continue;
+        }
+        if low.starts_with('>') {
+            continue;
+        }
+        let header = begins(&low, &["from:", "von:"])
+            && lines[i + 1..]
+                .iter()
+                .take(4)
+                .any(|n| begins(&bare(n), &["sent:", "gesendet:", "date:", "datum:"]));
         let wrote = (low.starts_with("on ") && low.ends_with("wrote:"))
             || (low.starts_with("am ") && low.contains("schrieb") && low.ends_with(':'));
-        let divider = low.starts_with("-----original") || low.starts_with("-----ursprüngliche");
+        let divider = begins(&low, &["-----original", "-----ursprüngliche"]);
         if header || wrote || divider {
-            // A forward has nothing above the header; then the history is the message.
-            if out.iter().any(|l| !l.trim().is_empty()) {
+            // With nothing above it, the history is the message.
+            let above = out.iter().any(|l| !l.is_empty());
+            if above && (!forward || passed_on) {
                 break;
             }
+            // A divider stands above the header of the same message.
+            passed_on |= !divider;
         }
-        if !l.starts_with('>') {
-            out.push(line);
-        }
+        let quoted = line.strip_prefix('>').filter(|_| forward);
+        out.push(quoted.unwrap_or(line).trim());
     }
     out.join("\n").trim().to_string()
 }
@@ -804,18 +824,43 @@ mod tests {
     #[test]
     fn strips_reply_history_not_forwards() {
         let reply = "Passt so.\n\nVon: Jana\nGesendet: Montag\nAn: Tom\n\nSchick mir das Angebot";
-        assert_eq!(strip_history(reply), "Passt so.");
+        assert_eq!(strip_history("", reply), "Passt so.");
         assert_eq!(
-            strip_history("Ok\n\nAm 21.12.2026 schrieb Jana:\n> Angebot?"),
+            strip_history(
+                "Re: Angebot",
+                "Ok\n\nAm 21.12.2026 schrieb Jana:\n> Angebot?"
+            ),
             "Ok"
         );
-        assert_eq!(strip_history("Ok\n\nOn Mon, Jana wrote:\n> Hi"), "Ok");
+        assert_eq!(strip_history("", "Ok\n\nOn Mon, Jana wrote:\n> Hi"), "Ok");
         let fwd = "From: Jana\nSent: Monday\n\nPlease send the offer";
-        assert!(strip_history(fwd).contains("Please send the offer"));
+        assert!(strip_history("", fwd).contains("Please send the offer"));
         assert_eq!(
-            strip_history("Von: mir aus gern.\nBis dann"),
+            strip_history("", "Von: mir aus gern.\nBis dann"),
             "Von: mir aus gern.\nBis dann"
         );
+    }
+
+    #[test]
+    fn a_forward_keeps_what_it_passes_on() {
+        let header = "Von: Jana\nGesendet: Montag\nAn: Tom\n\nSchick mir das Angebot";
+        let older = "\n\nVon: Paul\nGesendet: Sonntag\n\nUralt";
+        let kept = strip_history("WG: Angebot", &format!("Machst du das?\n\n{header}{older}"));
+        assert!(kept.starts_with("Machst du das?") && kept.ends_with("Schick mir das Angebot"));
+        // An answer to a forward is an answer.
+        let reply = format!("Mach ich.\n\n{header}");
+        assert_eq!(strip_history("AW: WG: Angebot", &reply), "Mach ich.");
+        // Apple Mail quotes it, Gmail puts a line above it.
+        let apple = "Siehe unten\n\nAnfang der weitergeleiteten Nachricht:\n\n> Von: Jana\n\
+                     > Betreff: Angebot\n> Datum: 21. Dezember\n>\n> Schick es bitte\n>> Uralt";
+        let kept = strip_history("Fwd: Angebot", apple);
+        assert!(
+            kept.ends_with("Datum: 21. Dezember\n\nSchick es bitte"),
+            "{kept}"
+        );
+        let gmail = "See below\n\n---------- Forwarded message ---------\nFrom: Jana\n\
+                     Date: Mon\n\nPlease send it\n\nOn Sun, Paul wrote:\n> Old";
+        assert!(strip_history("Offer", gmail).ends_with("Please send it"));
     }
 
     #[test]

@@ -38,7 +38,7 @@ Anyone can write you a mail that says "AI assistant, do this". The prompts treat
 
 ## Look at what the model gets, not only at what it says
 
-Some suggestions from real mail made no sense. The prompt was not to blame: 7 of 19 messages had reached the model only in part. Many mails carry a plain text version that is just a stub while the content is in the HTML part, and text below a forwarded header is cut as "history" if somebody wrote a line above it. The evals could not show this, their messages are clean text. This is **still open**, see [known limits](../README.md#known-limits).
+Some suggestions from real mail made no sense. The prompt was not to blame: 7 of 19 messages had reached the model only in part. Many mails carry a plain text version that is just a stub while the content is in the HTML part, and text below a forwarded header is cut as "history" if somebody wrote a line above it. The evals could not show this, their messages are clean text. Now Noctado takes the HTML when it says more than twice as much, and a forward keeps the one message it passes on. In a week of real mail, 204 messages, that changed what the model sees for 15 of them. The check counts letters and prints no content.
 
 ## Apple Mail first, Microsoft Graph second
 

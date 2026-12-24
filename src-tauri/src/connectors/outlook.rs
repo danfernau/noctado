@@ -141,6 +141,8 @@ fn message(m: Mail, folder: Folder) -> Option<Message> {
         .filter(|id| !id.is_empty())
         .unwrap_or(m.id);
     let thread_id = m.conversation_id.unwrap_or_else(|| id.clone());
+    let subject = m.subject.unwrap_or_default();
+    let text = strip_history(&subject, &body);
     if folder == Folder::Sent {
         let to: Vec<(String, String)> = m
             .to_recipients
@@ -157,8 +159,8 @@ fn message(m: Mail, folder: Folder) -> Option<Message> {
                 source: "outlook".into(),
                 thread_id,
                 external_id: id,
-                subject: m.subject.unwrap_or_default(),
-                body: strip_history(&body),
+                subject,
+                body: text,
                 context: if attached { "Attachments: yes" } else { "" }.into(),
                 url: m.web_link.unwrap_or_default(),
                 sent_at: received.timestamp(),
@@ -174,9 +176,9 @@ fn message(m: Mail, folder: Folder) -> Option<Message> {
         external_id: id,
         author,
         context: String::new(),
-        subject: m.subject.unwrap_or_default(),
+        subject,
         bulk: is_bulk(&address, &body, other),
-        body: strip_history(&body),
+        body: text,
         url: m.web_link.unwrap_or_default(),
         sent_at: received.timestamp(),
         mine: false,

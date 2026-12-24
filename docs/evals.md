@@ -15,6 +15,7 @@ Measured on 24 December 2026 with Qwen3.5-4B Q4_K_M, temperature 0, on a Mac wit
 | chats-2 | 16 | 8/8 | 8/8 | 8/8 |
 | chats-3 | 16 | 8/8 | 8/9 | 7/8 |
 | **chats-4** | 12 | 7/7 | 7/7 | 7/7 |
+| **forwards-1** (mail) | 8 | 5/5 | 5/5 | 3/5 |
 | repeat-1 (own notes, rhythms) | 18 | 16/16 | 16/16 | 16/16 |
 | repeat-2 (own notes, rhythms) | 15 | 13/13 | 13/13 | 12/13 |
 

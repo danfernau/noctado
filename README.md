@@ -57,7 +57,7 @@ Measured with the app's own code on invented German and English messages, on a M
 
 | | Check: found | Check: wrong | All: found | All: wrong |
 |---|---|---|---|---|
-| Tasks in mail, chats and notes | 7 of 7 | 0 | 83 of 84 | 1 |
+| Tasks in mail, chats and notes | 12 of 12 | 0 | 88 of 89 | 1 |
 | The same task in other words | 7 of 9 | 0 | 57 of 64 | 1 |
 | A later message says it is done | 10 of 11 | 0 | 50 of 54 | 1 |
 | Promises, and what others owe you | 6 of 7 | 1 | 26 of 28 | 2 |
@@ -66,7 +66,7 @@ The sets are small and cleaner than real mail, so read this as a direction, not 
 
 ## Known limits
 
-- Some mails are read only in part: if the plain text version is a stub and the content is in the HTML part, Noctado sees the stub.
+- A deadline that is only named in a forwarded mail, or only as "today", is sometimes missed; the to-do is there without a date.
 - Teams usually needs approval by your company's Microsoft admin.
 - Every two weeks, or "the last Friday of the month", are not understood as rhythms.
 

@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use mail_parser::MessageParser;
+use mail_parser::decoders::html::html_to_text;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -131,8 +132,8 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
     let mail = MessageParser::default()
         .parse(&m.source)
         .unwrap_or_default();
-    let text = mail.body_text(0).unwrap_or_default();
-    let body = strip_history(&text);
+    let subject = mail.subject().unwrap_or_default();
+    let (text, body) = content(&mail, subject);
     // Fresh mail may still be downloading; it is listed again on the next check.
     if body.is_empty() && now - m.received < TEXT_ARRIVES_SECS {
         return None;
@@ -165,7 +166,7 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
             Message {
                 source: SOURCE.into(),
                 thread_id: thread.unwrap_or_else(|| id.clone()),
-                subject: mail.subject().unwrap_or_default().into(),
+                subject: subject.into(),
                 body,
                 context: if files.is_empty() {
                     String::new()
@@ -187,7 +188,7 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
         thread_id: thread.unwrap_or_else(|| id.clone()),
         author: author.into(),
         context: String::new(),
-        subject: mail.subject().unwrap_or_default().into(),
+        subject: subject.into(),
         bulk: body.is_empty() || is_bulk(address, &text, list),
         body,
         url: link(&r.message_id),
@@ -195,6 +196,32 @@ fn message(r: &Ref, m: &Mail, now: i64) -> Option<Message> {
         external_id: id,
         mine: false,
     })
+}
+
+/// The whole text, and what of it is new. Many mails carry plain text that only says
+/// "see the HTML version", so the longer version counts if it is far longer.
+fn content(mail: &mail_parser::Message, subject: &str) -> (String, String) {
+    let read = |parts: Vec<_>| {
+        let text = parts.join("\n");
+        let body = strip_history(subject, &text);
+        (text, body)
+    };
+    let plain = read(mail.text_bodies().map(String::from).collect());
+    let html = read(mail.html_bodies().map(|h| html_to_text(&h)).collect());
+    // Links are spelled out in plain text only.
+    let letters = |s: &str| -> usize {
+        s.split_whitespace()
+            .filter(|w| !w.contains("://"))
+            .map(|w| w.chars().filter(|c| c.is_alphanumeric()).count())
+            .sum()
+    };
+    // Some programs put the source of the page where the text should be.
+    let source = plain.1.contains("</") && !html.1.contains("</") && !html.1.is_empty();
+    if source || letters(&html.1) > 2 * letters(&plain.1) {
+        html
+    } else {
+        plain
+    }
 }
 
 /// Opens the message in Mail. Everything but letters and digits is escaped.
@@ -309,6 +336,51 @@ mod tests {
         let html = "<style>p{color:red}</style><p>Sch=F6ne Gr=FC=DFe</p>";
         let m = message(&re(1, "a"), &mail(headers, html), 0).unwrap();
         assert_eq!(m.body, "Schöne Grüße");
+    }
+
+    fn both(plain: &str, html: &str) -> Mail {
+        let part = |kind, text| format!("--b\r\nContent-Type: text/{kind}\r\n\r\n{text}\r\n");
+        let parts = part("plain", plain) + &part("html", html) + "--b--\r\n";
+        let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n";
+        mail(headers, &parts)
+    }
+
+    #[test]
+    fn reads_the_html_when_the_plain_text_is_a_stub() {
+        let body = |m: &Mail| message(&re(1, "a"), m, 0).unwrap().body;
+        let html = "<p>Hallo Tom,</p><p>bitte schick mir <b>bis Freitag</b> die Zahlen \
+                    für das dritte Quartal.</p>";
+        let stub = both("Bitte HTML-Ansicht nutzen", html);
+        assert!(body(&stub).contains("bis Freitag"));
+        // An answer whose HTML only adds the history is not a stub.
+        let quoted = "<p>Passt.</p><p>Von: Jana<br>Gesendet: Montag<br>An: Tom</p><p>Langer Text, \
+                      der schon einmal gelesen wurde und hier nur noch hinten dran steht.</p>";
+        assert_eq!(body(&both("Passt.", quoted)), "Passt.");
+        let page = both(
+            "<div>Hallo Tom, <b>schau mal</b> hier</div>",
+            "<p>Schau hier</p>",
+        );
+        assert_eq!(body(&page), "Schau hier");
+        let same = both("Schick mir *bis Freitag* die Zahlen für Q3", html);
+        assert_eq!(body(&same), "Schick mir *bis Freitag* die Zahlen für Q3");
+    }
+
+    #[test]
+    fn reads_on_below_a_picture() {
+        let part = |head: &str, text: &str| format!("--b\r\n{head}\r\n\r\n{text}\r\n");
+        let parts = part("Content-Type: text/plain", "Schau mal:")
+            + &part(
+                "Content-Type: image/png\r\nContent-Disposition: inline",
+                "x",
+            )
+            + &part(
+                "Content-Type: text/plain",
+                "Kannst du das bis Freitag richten?",
+            )
+            + "--b--\r\n";
+        let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
+        let m = message(&re(1, "a"), &mail(headers, &parts), 0).unwrap();
+        assert!(m.body.ends_with("bis Freitag richten?"));
     }
 
     /// Against the real Mail app: cargo test --lib real_mail -- --ignored --nocapture

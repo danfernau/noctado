@@ -65,7 +65,7 @@ async fn main() {
                 thread_id: String::new(),
                 author: c.author.clone(),
                 subject: c.subject.clone(),
-                body: extract::strip_history(&c.body),
+                body: extract::strip_history(&c.subject, &c.body),
                 url: String::new(),
                 sent_at: sent.timestamp(),
                 bulk: false,
