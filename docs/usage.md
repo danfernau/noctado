@@ -2,6 +2,10 @@
 
 The interface is German. Messages can be German or English.
 
+![Suggestions arrive on the list, one is accepted, one dismissed](images/demo.gif)
+
+The real interface with invented messages.
+
 ## Keys
 
 | Key | |

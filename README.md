@@ -11,7 +11,7 @@ A Mac app that reads your mail and Teams chats, finds what you have to do, and n
 
 ![A moon looks at Apple Mail, Teams, Slack and Granola in turn. A sentence in each becomes a to-do in Noctado, and two minutes later it looks again](docs/images/sources.gif)
 
-<p align="center"><sub>Animation with invented messages. Apple Mail, Outlook and Teams work today, <strong>Slack and Granola are coming soon</strong>.</sub></p>
+<p align="center"><sub>Animation with invented messages. Apple Mail, Outlook and Teams work today, <strong>Slack and Granola are coming soon</strong>. The app's own interface is still in German.</sub></p>
 
 ## What it does
 
@@ -21,10 +21,6 @@ A Mac app that reads your mail and Teams chats, finds what you have to do, and n
 - **Notices what is done** when a later message says so, and asks. It never ticks anything off by itself.
 - **Merges duplicates**, even in other words and from different sources.
 - **Takes notes** typed or spoken: "call Jana every Monday at 2 pm".
-
-![Suggestions arrive on the list, one is accepted, one dismissed](docs/images/demo.gif)
-
-<p align="center"><sub>The real interface. It speaks German; mail and chats can be German or English.</sub></p>
 
 You decide with one key: `↵` accept, `X` dismiss, `Z` undo. [All keys and features](docs/usage.md)
 
