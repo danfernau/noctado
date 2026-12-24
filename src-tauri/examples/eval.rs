@@ -121,10 +121,7 @@ async fn main() {
                     }
                     if w.time.is_some() && f.time != w.time {
                         time_wrong += 1;
-                        println!(
-                            "ZEIT   #{i:<2} {}: {:?} not {:?}",
-                            f.title, f.time, w.time
-                        );
+                        println!("TIME  #{i:<2} {}: {:?} not {:?}", f.title, f.time, w.time);
                     }
                     if w.due == f.due {
                         due_ok += 1;
