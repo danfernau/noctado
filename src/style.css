@@ -136,7 +136,8 @@ footer button:hover, .link:hover { color: var(--deep); }
 .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--slate); }
 .empty strong { font-weight: 600; color: var(--ink); }
 
-.setup { flex: 1; overflow-y: auto; width: min(440px, 100% - 48px); margin: 0 auto; padding: 16px 0 32px; display: flex; flex-direction: column; gap: 32px; }
+/* As wide as the window, so that the scrollbar is at its edge and scrolling works beside the text. */
+.setup { flex: 1; min-height: 0; overflow-y: auto; padding: 16px max(24px, 50% - 220px) 32px; display: flex; flex-direction: column; gap: 32px; }
 .setup section { display: flex; flex-direction: column; gap: 12px; }
 .setup form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .setup form div { display: flex; align-items: center; gap: 20px; }
