@@ -1,144 +1,94 @@
-# Noctado
+<h1 align="center">Noctado</h1>
 
-*Damit es nicht wieder spät wird.*
+<p align="center"><strong>Your to-do list that fills itself.</strong><br>
+A Mac app that reads your mail and Teams chats, finds what you have to do, and never sends a word of it anywhere.</p>
 
-Mac-App, die im Hintergrund Mails liest und daraus To-dos vorschlägt. Das Sprachmodell läuft lokal, Inhalte verlassen den Mac nicht.
+<p align="center">
+  <a href="https://github.com/danfernau/noctado/actions/workflows/ci.yml"><img src="https://github.com/danfernau/noctado/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/macOS-13.3%2B%20·%20Apple%20Silicon-lightgrey" alt="macOS 13.3 or newer, Apple Silicon">
+</p>
 
-## Entwickeln
+![A moon looks at Apple Mail, Teams, Slack and Granola in turn. A sentence in each becomes a to-do in Noctado, and two minutes later it looks again](docs/images/sources.gif)
 
-Braucht Rust, Node, pnpm, Xcode 26 oder neuer und einen Mac mit Apple Silicon.
+<p align="center"><sub>Animation with invented messages. Apple Mail, Outlook and Teams work today, <strong>Slack and Granola are coming soon</strong>.</sub></p>
+
+## What it does
+
+- **Finds tasks** in Apple Mail, Outlook and Teams, with deadline and the sentence that proves it.
+- **Keeps your promises:** "I'll send it by Friday" becomes a to-do.
+- **Knows who owes you:** what you asked others for waits in its own section and reminds you to follow up.
+- **Notices what is done** when a later message says so, and asks. It never ticks anything off by itself.
+- **Merges duplicates**, even in other words and from different sources.
+- **Takes notes** typed or spoken: "call Jana every Monday at 2 pm".
+
+![Suggestions arrive on the list, one is accepted, one dismissed](docs/images/demo.gif)
+
+<p align="center"><sub>The real interface. It speaks German; mail and chats can be German or English.</sub></p>
+
+You decide with one key: `↵` accept, `X` dismiss, `Z` undo. [All keys and features](docs/usage.md)
+
+## Private by design
+
+A 4B language model (Qwen3.5, via llama.cpp) runs on your Mac. There is no server, no account and no tracking. Noctado goes online only to load the model once, to fetch your messages from Microsoft if you connect Outlook or Teams, and, in released builds, to look for updates. It cannot send, change or delete messages. Message bodies are deleted after 30 days, logins are kept in the macOS keychain.
+
+## How it works
+
+```mermaid
+flowchart LR
+  M[Apple Mail] --> Q[(SQLite)]
+  O[Outlook] --> Q
+  T[Teams] --> Q
+  N[Your notes] --> Q
+  Q --> L[Local model<br>claims]
+  L --> C[Rust code<br>checks]
+  C -->|quote is real| S[Suggestion]
+  C -->|quote is not there| D[dropped]
+  S --> Y{You decide}
+```
+
+A small model makes mistakes, so nothing it says is trusted. **The model claims, the code checks:** every to-do needs a quote that really occurs in the message, dates need words that state them, and weekdays and rhythms are worked out in Rust. The model has no tools, so a mail that tries to give it orders can cause a silly suggestion at worst.
+
+[Decisions, and what did not work](docs/decisions.md)
+
+## How well it works
+
+Measured with the app's own code on invented German and English messages, on a Mac with M4. "Check" counts only sets written after the prompts were finished; the others helped to improve them.
+
+| | Check: found | Check: wrong | All: found | All: wrong |
+|---|---|---|---|---|
+| Tasks in mail, chats and notes | 7 of 7 | 0 | 83 of 84 | 1 |
+| The same task in other words | 7 of 9 | 0 | 57 of 64 | 1 |
+| A later message says it is done | 10 of 11 | 0 | 50 of 54 | 1 |
+| Promises, and what others owe you | 6 of 7 | 1 | 26 of 28 | 2 |
+
+The sets are small and cleaner than real mail, so read this as a direction, not a promise. [All results and how to run them](docs/evals.md)
+
+## Known limits
+
+- Some mails are read only in part: if the plain text version is a stub and the content is in the HTML part, Noctado sees the stub.
+- Teams usually needs approval by your company's Microsoft admin.
+- Every two weeks, or "the last Friday of the month", are not understood as rhythms.
+- Interface in German only.
+
+## Try it
+
+**Only look**, on any system with Node and pnpm:
+
+```sh
+pnpm install && pnpm demo
+```
+
+**Build the app**, on an Apple Silicon Mac with Xcode 26, Rust, Node and pnpm:
 
 ```sh
 pnpm install
-scripts/fetch-llama.sh        # llama.cpp, einmalig
-pnpm tauri dev                # NOCTADO_DATA_DIR=/pfad trennt Testdaten ab
-pnpm tauri build --ci         # .dmg in src-tauri/target/release/bundle/dmg
+scripts/fetch-llama.sh
+pnpm update-app               # builds and puts Noctado into Applications
 ```
 
-**Update auf dem eigenen Mac:** `pnpm update-app` baut Noctado, beendet die laufende App, ersetzt sie in „Programme“ und startet sie neu. Daten und Modell bleiben. Signiert mit dem eigenen „Apple Development“-Zertifikat, damit macOS Erlaubnisse behält. Gesperrte Zertifikate überspringt das Skript, sonst stuft macOS die App als Schadsoftware ein. Diese Version enthält die Apple-ID-Adresse, also nicht weitergeben.
+On first start it loads the model (3 GB) and asks for access to Apple Mail. There is no ready-made download yet. [Teams and Outlook](docs/microsoft.md) · [Development](docs/development.md)
 
-Das `.dmg` aus `pnpm tauri build` ist nur ad hoc signiert und läuft auf dem Mac, auf dem es gebaut wurde. Für andere: nächster Abschnitt.
+## License
 
-Tests: `pnpm test` und `cargo test` in `src-tauri`.
-
-**Hieß bis Dezember 2026 Nox:** Beim ersten Start übernimmt Noctado To-dos, Einstellungen, Modell und Anmeldungen (`src-tauri/src/legacy.rs`). macOS fragt neu nach Erlaubnissen, „Bei Anmeldung starten“ neu einschalten. Die alten Daten bleiben in `~/Library/Application Support/com.nox.desktop`, bis du den Ordner löschst.
-
-## Weitergeben
-
-`pnpm release` baut ein Noctado, das sich auf fremden Macs ohne Warnung öffnen lässt und sich selbst aktualisiert. Es lädt nichts hoch, sondern nennt am Ende den Befehl dafür. Fehlt etwas, listet es das auf. Läuft ab macOS 13.3 auf Apple Silicon.
-
-Einmalig:
-
-1. **Zertifikat:** „Developer ID Application“, braucht eine bezahlte Mitgliedschaft im Apple Developer Program ([Anleitung](https://v2.tauri.app/distribute/sign/macos/)).
-2. **Notarisierung:** API-Schlüssel in App Store Connect anlegen, dann `APPLE_API_ISSUER`, `APPLE_API_KEY` (Schlüssel-ID) und `APPLE_API_KEY_PATH` (`.p8`-Datei) setzen.
-3. **Update-Schlüssel:** `pnpm tauri signer generate -w ~/.tauri/noctado.key`, den Inhalt von `noctado.key.pub` als `pubkey` in `src-tauri/tauri.release.conf.json` eintragen. Hat der Schlüssel ein Passwort, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` setzen. **Den privaten Schlüssel sichern:** Ohne ihn bekommt keine verteilte App je wieder ein Update.
-4. **Update-Adresse:** als `endpoints` in derselben Datei, bei GitHub `https://github.com/NAME/noctado/releases/latest/download/latest.json`. Muss ohne Anmeldung erreichbar sein, das Repo also öffentlich. Steht fest in jeder verteilten App.
-
-Je Release: `version` in `src-tauri/Cargo.toml` erhöhen (einzige Stelle), committen, `pnpm release`.
-
-`pnpm release --trial` baut dasselbe mit dem eigenen Entwicklerzertifikat und ohne Notarisierung, nur zum Prüfen.
-
-**Updates:** Noctado fragt beim Start und alle sechs Stunden nach und installiert erst auf Klick (`src-tauri/src/update.rs`). Übertragen wird nur die Anfrage selbst, keine Inhalte. Selbst gebaute Versionen (`pnpm update-app`) fragen nie.
-
-## Einführung
-
-Beim ersten Start erklären drei kurze Schritte (`src/Welcome.tsx`), was Noctado tut, laden das Modell und verbinden Apple Mail. Danach zeigt ein zunehmender Mond (`src/Moon.tsx`) den echten Fortschritt von Download und erstem Lesen. Erneut ansehen: Einstellungen → „Einführung ansehen“.
-
-## Eigene To-dos
-
-`N` tippen, `S` sprechen, `↵` sichern, `Esc` verwerfen. Das To-do steht sofort in der Liste, das Modell ergänzt danach das Datum. Gesprochenes wird zusätzlich geglättet und bei mehreren Aufgaben getrennt, Getipptes bleibt wörtlich.
-
-Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tauri/speech/main.swift`, gebaut von `build.rs`). Auf älteren Systemen fehlt der Knopf. Audio wird nicht gespeichert. Test ohne Mikrofon: `src-tauri/binaries/speech/noctado-speech file aufnahme.wav`.
-
-## Details
-
-`Esc` oder × schließt die Details rechts, die Liste nutzt dann die ganze Breite. Alle Tasten gelten weiter für das markierte To-do. Leertaste oder ein Klick auf ein To-do öffnet sie wieder.
-
-Erledigtes steht eingeklappt ganz unten in der Liste. Verworfenes und die Suche: `⌘F`.
-
-## Datum, Wiederholung, Erinnerung
-
-`D` setzt Datum, Uhrzeit, Wiederholung und Vorab-Erinnerung. Ein Klick in den Text rechts ändert ihn (`↵` sichert, `Esc` verwirft). Was du änderst, überschreibt das Modell nicht mehr.
-
-- **Wiederholung:** täglich, werktags, wöchentlich, monatlich, jährlich, immer im festen Rhythmus. „Erledigt“ legt den nächsten Termin an, `Z` nimmt ihn zurück. Verpasste Termine werden übersprungen. Beenden: Wiederholen auf „nie“.
-- **Erkennung:** auch aus Notizen, Mails und Chats („jeden Montag“). Das Modell findet die Stelle, `src-tauri/src/repeat.rs` liest den Rhythmus aus den echten Worten. Andere Rhythmen, z. B. alle zwei Wochen, werden nicht übernommen.
-- **Erinnerung:** nur für angenommene To-dos, zur Uhrzeit oder zur üblichen Zeit aus den Einstellungen (9:00), auf Wunsch zusätzlich vorab. Klick öffnet das To-do. Noctado muss laufen, das Fenster darf zu sein. Verpasstes kommt nach Ruhezustand oder Neustart nach.
-- Kommt nichts an: Einstellungen → „Test senden“, dann Systemeinstellungen → Mitteilungen → Noctado. Bei `pnpm tauri dev` laufen Mitteilungen unter „Terminal“.
-
-## Liste nach Tagen
-
-Überfällig, Heute, Morgen, Diese Woche, Nächste Woche, Später, Ohne Datum. Wochen beginnen am Montag. `M` verschiebt auf morgen, `W` auf nächsten Montag, bei Regelmäßigem nur diesen einen Termin.
-
-## Erledigtes erkennen
-
-Noctado liest auch, was du selbst schreibst: gesendete Mails und eigene Zeilen in Teams.
-
-- **Scheint erledigt:** Sagt eine spätere Nachricht im selben Verlauf, dass ein To-do erledigt ist, wandert es nach unten zu „Erledigt“, mit Zitat und bis zur Bestätigung als „zu bestätigen“ gezählt. `↵` erledigt, `X` lässt es offen. Von selbst hakt Noctado nie etwas ab. Im Zweifel fragt es nicht (`src-tauri/src/settle.rs`).
-- **Zusagen:** „Ich schicke dir das bis Freitag“ wird als To-do vorgeschlagen.
-- **Warte auf:** „Kannst du mir den Vertrag schicken?“ wird vorgeschlagen und landet unten in der Liste. Ohne Frist erinnert Noctado nach drei Werktagen ans Nachfragen (`src-tauri/src/outgoing.rs`).
-- Verglichen wird nur innerhalb eines Verlaufs. Wer auf einem anderen Weg antwortet, hakt selbst ab.
-
-## Suchen, Erledigtes, Gelesenes
-
-`⌘F` oder die Uhr oben rechts. „Erledigt“ holt To-dos zurück und durchsucht alle. „Gelesen“ zeigt, was Noctado aus jeder Nachricht gemacht hat, macht aus Übersehenem ein To-do und liest Fehlgeschlagenes erneut. Oben steht, wie oft die Vorschläge der letzten 30 Tage richtig waren.
-
-## Keine doppelten To-dos
-
-- Dieselbe Mail aus zwei Quellen (Apple Mail und Outlook) zählt einmal, erkannt an ihrer Message-ID.
-- Jedes neue To-do vergleicht das Modell mit der Liste (`src-tauri/src/same.rs`). Ist es dieselbe Aufgabe, hängt es rechts unter dem vorhandenen, „Als eigenes To-do“ trennt es wieder.
-- Im Zweifel bleibt es doppelt, damit nichts verloren geht. Zwei verschiedene Daten sind immer zwei To-dos. Erledigtes und Verworfenes wird nur im selben Mail-Verlauf verglichen.
-
-## Apple Mail
-
-Standardweg, ohne Registrierung: Noctado fragt das laufende Mail-Programm per AppleScript nach den Posteingängen und Gesendet-Ordnern aller Konten, beim ersten Mal die letzten 24 Stunden. macOS fragt einmal um Erlaubnis, nach jedem neuen ad hoc signierten Build erneut. Ist Mail geschlossen, wartet Noctado.
-
-`cargo test --lib real_mail -- --ignored --nocapture` prüft den Abruf am echten Postfach und gibt nur Zahlen aus.
-
-## Teams
-
-Einzel-, Gruppen- und Besprechungschats, keine Kanäle. Beim ersten Mal die letzten 24 Stunden, danach alle zwei Minuten Neues. Neue Zeilen eines Chats liest das Modell zusammen, die letzten sechs davor als Zusammenhang. Aus eigenen Zeilen werden nur Zusagen und „Warte auf“.
-
-Braucht eine Anwendungs-ID (nächster Abschnitt) mit `Chat.Read`. Nur Firmenkonten, private Microsoft-Konten unterstützt die Schnittstelle nicht.
-
-## Anwendungs-ID für Teams und Outlook
-
-Eine ID reicht für beide, die Anmeldung ist getrennt: Teams bekommt nie Zugriff auf Mails und umgekehrt. Einmal pro Organisation im [Entra Admin Center](https://entra.microsoft.com) unter App-Registrierungen:
-
-1. **Neue Registrierung**, Unterstützte Kontotypen **Mehrere Entra ID-Mandanten**. Bei „Nur einzelner Mandant“ schlägt die Anmeldung fehl.
-2. Verwalten → **Authentifizierung** → Umleitungs-URI hinzufügen → Plattform für Mobil- und Desktopanwendungen (nicht „Web“), eigene URI `http://localhost`. Kein Geheimnis anlegen.
-3. Verwalten → **API-Berechtigungen**, Microsoft Graph, delegiert: `User.Read`, `offline_access`, dazu `Chat.Read` für Teams und `Mail.Read` für Outlook. Nach Microsofts Standardrichtlinie muss ein Admin beides freigeben: **Administratorzustimmung erteilen**.
-4. Übersicht → **Anwendungs-ID (Client-ID)** kopieren und in Noctado eintragen. Nicht die Verzeichnis-ID.
-
-## Modell messen
-
-```sh
-cd src-tauri
-cargo run --example eval -- binaries/llama/llama-server <modell.gguf> ../eval/synthetic.jsonl
-```
-
-Chats: dasselbe mit `../eval/chats-4.jsonl`.
-
-Erkennung doppelter To-dos: `cargo run --example duplicates -- binaries/llama/llama-server <modell.gguf> ../eval/duplicates-6.json`
-
-Erledigtes, Zusagen und „Warte auf“: `cargo run --example replies -- binaries/llama/llama-server <modell.gguf> ../eval/settle-4.jsonl`, ebenso `outgoing-3.jsonl`.
-
-Eigene Entscheidungen als Testfälle, nur lokal: `cargo run --example export -- ~/Library/Application\ Support/com.noctado.desktop/noctado.db ../eval/real.jsonl`, danach `eval` damit starten. Die Datei enthält echte Nachrichten. Nachrichten ohne To-do gelten als richtig erkannt.
-
-Alles andere in `eval/` ist erfunden. Echte Nachrichten im selben Format nach `eval/real.jsonl`, die Datei ist von Git ausgeschlossen.
-
-## Aufbau
-
-- `src-tauri/src/pipeline.rs`: Schleife: abholen, lesen, aufräumen, warten
-- `src-tauri/src/connectors/`: ein Modul pro Quelle
-- `src-tauri/src/extract.rs`: Prompt, Schema und Prüfung der Modellantwort
-- `src-tauri/src/same.rs`: erkennt dieselbe Aufgabe in anderen Worten
-- `src-tauri/src/settle.rs`: erkennt, dass etwas erledigt ist
-- `src-tauri/src/outgoing.rs`: Zusagen und „Warte auf“ aus eigenen Nachrichten
-- `src-tauri/src/history.rs`: Suche, Gelesenes, Trefferquote
-- `src-tauri/src/remind.rs`: Mitteilungen, wenn etwas fällig ist
-- `src-tauri/src/update.rs`: sucht und installiert neue Versionen
-- `src/`: Oberfläche, ohne Zugriff auf Netz oder Tokens
-
-## Lizenz
-
-[MIT](LICENSE). Andere Lizenzen gelten für mitgelieferte oder nachgeladene Teile: llama.cpp (MIT), Schrift Inter (OFL 1.1), Modell Qwen3.5-4B (Apache 2.0, wird beim ersten Start geladen).
+[MIT](LICENSE). Bundled or downloaded parts have their own: llama.cpp (MIT), the font Inter (OFL 1.1), the model Qwen3.5-4B (Apache 2.0).

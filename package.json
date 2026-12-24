@@ -1,10 +1,13 @@
 {
   "name": "noctado",
+  "description": "Your to-do list that fills itself. Reads mail and chats with a local language model.",
   "private": true,
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.16.1",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --mode demo --port 1430 --open",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "tauri": "tauri",
