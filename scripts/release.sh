@@ -17,27 +17,27 @@ PUBKEY="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).plugi
 export TAURI_SIGNING_PRIVATE_KEY="${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/noctado.key}"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD-}"
 
-[ -n "$URL" ] || need "Update-Adresse in $CONF (endpoints), z. B. https://github.com/NAME/noctado/releases/latest/download/latest.json"
-[ -n "$PUBKEY" ] || need "Öffentlicher Update-Schlüssel in $CONF (pubkey). Erzeugen: pnpm tauri signer generate -w ~/.tauri/noctado.key"
+[ -n "$URL" ] || need "Update address in $CONF (endpoints), e.g. https://github.com/NAME/noctado/releases/latest/download/latest.json"
+[ -n "$PUBKEY" ] || need "Public update key in $CONF (pubkey). Create it: pnpm tauri signer generate -w ~/.tauri/noctado.key"
 case "$TAURI_SIGNING_PRIVATE_KEY" in
-  /*) [ -f "$TAURI_SIGNING_PRIVATE_KEY" ] || need "Privater Update-Schlüssel: $TAURI_SIGNING_PRIVATE_KEY" ;;
+  /*) [ -f "$TAURI_SIGNING_PRIVATE_KEY" ] || need "Private update key: $TAURI_SIGNING_PRIVATE_KEY" ;;
 esac
 KIND="Developer ID Application"
 [ -z "$TRIAL" ] || KIND="Apple Development"
 APPLE_SIGNING_IDENTITY="$(scripts/identity.sh "$KIND")"
 export APPLE_SIGNING_IDENTITY
-[ -n "$APPLE_SIGNING_IDENTITY" ] || need "Gültiges Zertifikat „${KIND}“ im Schlüsselbund"
+[ -n "$APPLE_SIGNING_IDENTITY" ] || need "Valid certificate '${KIND}' in the keychain"
 if [ -n "$TRIAL" ]; then
   unset APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
 else
   for v in APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH; do
-    eval "[ -n \"\${$v:-}\" ]" || need "Umgebungsvariable $v (App Store Connect → Benutzer und Zugriff → Integrationen)"
+    eval "[ -n \"\${$v:-}\" ]" || need "Environment variable $v (App Store Connect → Users and Access → Integrations)"
   done
-  [ -z "$(git status --porcelain)" ] || need "Alles committet"
-  ! git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || need "Neue Versionsnummer in src-tauri/Cargo.toml, v$VERSION gibt es schon"
+  [ -z "$(git status --porcelain)" ] || need "Everything committed"
+  ! git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || need "New version number in src-tauri/Cargo.toml, v$VERSION exists already"
 fi
 if [ -n "$missing" ]; then
-  echo "Für ein Release fehlt noch:$missing" >&2
+  echo "Still missing for a release:$missing" >&2
   exit 1
 fi
 
@@ -59,12 +59,12 @@ find "$APP" -type f | while read -r f; do
   info="$(codesign -dvv "$f" 2>&1)"
   case "$info" in
     *"(runtime)"*"Authority=$KIND"*) ;;
-    *) echo "Nicht richtig signiert: $f" >&2; exit 1 ;;
+    *) echo "Not signed correctly: $f" >&2; exit 1 ;;
   esac
 done
 "$APP/Contents/MacOS/noctado" --version
 "$APP/Contents/Resources/llama/llama-server" --version >/dev/null 2>&1 || {
-  echo "Das Sprachmodell-Programm startet nicht." >&2
+  echo "The language model program does not start." >&2
   exit 1
 }
 REL="src-tauri/target/release/noctado-$VERSION"
@@ -99,9 +99,9 @@ node -e '
   fs.writeFileSync(out, JSON.stringify(release, null, 2) + "\n");
 ' "$VERSION" "$BASE/$TAR" "$APP.tar.gz.sig" "$REL/latest.json"
 
-echo "Fertig: $REL"
+echo "Done: $REL"
 if [ -n "$TRIAL" ]; then
-  echo "Nur ein Probelauf, nicht weitergeben: Die Signatur enthält deine Apple-ID-Adresse."
+  echo "Only a trial, do not hand it out: the signature contains your Apple ID address."
 else
-  echo "Veröffentlichen: git tag v$VERSION && git push origin v$VERSION && gh release create v$VERSION --verify-tag $REL/*"
+  echo "Publish: git tag v$VERSION && git push origin v$VERSION && gh release create v$VERSION --verify-tag $REL/*"
 fi

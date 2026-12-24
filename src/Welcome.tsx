@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { api, connected as anySource, type View } from "./api";
 import { gb, leftLabel } from "./format";
+import { t } from "./i18n";
 import { Moon } from "./Moon";
 
 type Page = {
@@ -23,15 +24,15 @@ const icon = (path: ReactNode) => (
     {path}
   </svg>
 );
-const DEMO = (
+const demo = () => (
   <div className="demo">
     <p>
-      Jana: „Schickst du mir <mark>das Angebot bis Mittwoch</mark>?“
+      {t(<>Jana: „Schickst du mir <mark>das Angebot bis Mittwoch</mark>?“</>, <>Jana: “Can you send me <mark>the offer by Wednesday</mark>?”</>)}
     </p>
     <div>
       <span className="dot suggested" />
-      <span className="title">Angebot an Jana schicken</span>
-      <span className="meta">Mi</span>
+      <span className="title">{t("Angebot an Jana schicken", "Send the offer to Jana")}</span>
+      <span className="meta">{t("Mi", "Wed")}</span>
     </div>
   </div>
 );
@@ -42,7 +43,7 @@ const LAPTOP = (
     <path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7Z" transform="translate(65 26) scale(2.4)" fill="currentColor" stroke="none" />
   </svg>
 );
-const SOURCES = (
+const sources = () => (
   <div className="sources">
     <span>
       {icon(<path d="M3 6h18v12H3zM3 7l9 6 9-6" />)}
@@ -50,11 +51,11 @@ const SOURCES = (
     </span>
     <span>
       {icon(<path d="M3 6h18v12H3zM7 10h.01M12 10h.01M17 10h.01M8 14h8" />)}
-      Tippen
+      {t("Tippen", "Type")}
     </span>
     <span>
       {icon(<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4" />)}
-      Sprechen
+      {t("Sprechen", "Speak")}
     </span>
   </div>
 );
@@ -115,27 +116,27 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
 
   const pages: Page[] = [
     {
-      picture: DEMO,
-      title: "Deine To-dos finden sich selbst.",
-      text: "Noctado liest im Hintergrund deine Mails und Chats und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein. Damit es nicht wieder spät wird.",
-      main: "Weiter",
+      picture: demo(),
+      title: t("Deine To-dos finden sich selbst.", "Your to-do list that fills itself."),
+      text: t("Noctado liest im Hintergrund deine Mails und Chats und schlägt dir vor, was für dich zu tun ist. Du sagst nur noch Ja oder Nein. Damit es nicht wieder spät wird.", "Noctado reads your mail and chats in the background and suggests what there is for you to do. You only say yes or no. So that it does not get late again."),
+      main: t("Weiter", "Next"),
       act: next,
     },
     {
       picture: LAPTOP,
-      title: "Alles bleibt auf deinem Mac.",
-      text: "Ein Sprachmodell liest direkt hier, ohne Cloud. Noctado kann nichts senden, ändern oder löschen.",
+      title: t("Alles bleibt auf deinem Mac.", "Everything stays on your Mac."),
+      text: t("Ein Sprachmodell liest direkt hier, ohne Cloud. Noctado kann nichts senden, ändern oder löschen.", "A language model reads right here, without a cloud. Noctado cannot send, change or delete anything."),
       ...(view.model_ready || live.downloading !== null
-        ? { main: "Weiter", act: next }
-        : { main: `Modell laden, ${gb(view.model_size)} GB`, act: loadModel, later: next }),
+        ? { main: t("Weiter", "Next"), act: next }
+        : { main: t(`Modell laden, ${gb(view.model_size)} GB`, `Load the model, ${gb(view.model_size)} GB`), act: loadModel, later: next }),
     },
     {
-      picture: SOURCES,
-      title: "Woher kommen deine To-dos?",
-      text: "Aus allen Konten in Apple Mail, ab den letzten 24 Stunden. Eigene To-dos tippst oder sprichst du einfach ein.",
+      picture: sources(),
+      title: t("Woher kommen deine To-dos?", "Where do your to-dos come from?"),
+      text: t("Aus allen Konten in Apple Mail, ab den letzten 24 Stunden. Eigene To-dos tippst oder sprichst du einfach ein.", "From all accounts in Apple Mail, starting with the last 24 hours. Your own to-dos you simply type or dictate."),
       ...(connected
-        ? { main: "Fertig", act: next }
-        : { main: asking ? "Im Dialog erlauben …" : "Apple Mail verbinden", act: connect, later: next, outlook: true }),
+        ? { main: t("Fertig", "Done"), act: next }
+        : { main: asking ? t("Im Dialog erlauben …", "Allow it in the dialog …") : t("Apple Mail verbinden", "Connect Apple Mail"), act: connect, later: next, outlook: true }),
       error: mailError,
     },
   ];
@@ -168,11 +169,11 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
           <button className="light" disabled={asking} onClick={p.act}>
             {p.main} <kbd>↵</kbd>
           </button>
-          {p.later ? <button onClick={p.later}>Später</button> : null}
-          {p.outlook ? <button onClick={() => onDone(true)}>Outlook oder Teams</button> : null}
+          {p.later ? <button onClick={p.later}>{t("Später", "Later")}</button> : null}
+          {p.outlook ? <button onClick={() => onDone(true)}>{t("Outlook oder Teams", "Outlook or Teams")}</button> : null}
         </div>
         {p.error ? <p className="error">{p.error}</p> : null}
-        <div className="dots" role="img" aria-label={`Schritt ${page + 1} von 3`}>
+        <div className="dots" role="img" aria-label={t(`Schritt ${page + 1} von 3`, `Step ${page + 1} of 3`)}>
           {pages.map((q, i) => (
             <i key={q.title} className={i === page ? "on" : undefined} />
           ))}
@@ -188,38 +189,38 @@ export function Welcome({ view, onDone }: { view: View; onDone: (settings: boole
       <div className="page" key="loading">
         <Moon lit={failed ? 0 : lit} pulse={!failed} />
         <h1 tabIndex={-1} ref={focus}>
-          {failed ? "Modell konnte nicht geladen werden." : reading ? "Noctado liest deine letzten Nachrichten." : "Noctado macht sich bereit."}
+          {failed ? t("Modell konnte nicht geladen werden.", "The model could not be loaded.") : reading ? t("Noctado liest deine letzten Nachrichten.", "Noctado is reading your latest messages.") : t("Noctado macht sich bereit.", "Noctado is getting ready.")}
         </h1>
         <p className={failed ? "error" : "count"}>
           {failed
             ? live.model_error
             : live.downloading !== null
-              ? `${gb(live.downloading)} von ${gb(view.model_size)} GB${left}`
+              ? `${gb(live.downloading)} ${t("von", "of")} ${gb(view.model_size)} GB${left}`
               : view.waiting > 0
-                ? `Noch ${view.waiting}`
-                : (live.error ?? "Schaut nach neuen Nachrichten …")}
+                ? t(`Noch ${view.waiting}`, `${view.waiting} to go`)
+                : (live.error ?? t("Schaut nach neuen Nachrichten …", "Looking for new messages …"))}
         </p>
         <div className="next">
           {failed ? (
             <button className="light" onClick={() => void api.downloadModel()}>
-              Weiter laden
+              {t("Weiter laden", "Go on loading")}
             </button>
           ) : null}
           <button className={failed ? undefined : "light"} onClick={() => onDone(false)}>
-            Zur Liste
+            {t("Zur Liste", "To the list")}
           </button>
         </div>
         <p className="keys">
           <span>
-            <kbd>N</kbd> neues To-do
+            <kbd>N</kbd> {t("neues To-do", "new to-do")}
           </span>
           {view.speech ? (
             <span>
-              <kbd>S</kbd> einsprechen
+              <kbd>S</kbd> {t("einsprechen", "dictate")}
             </span>
           ) : null}
           <span>
-            <kbd>↵</kbd> annehmen
+            <kbd>↵</kbd> {t("annehmen", "accept")}
           </span>
         </p>
       </div>

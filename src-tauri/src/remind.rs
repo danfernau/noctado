@@ -9,6 +9,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Ti
 use crate::db::Due;
 use crate::error::{Error, Result};
 use crate::extract::Kind;
+use crate::i18n::{self, t};
 use crate::pipeline::{Core, REMIND_AT, REMIND_BEFORE};
 
 const EVERY: Duration = Duration::from_secs(20);
@@ -52,7 +53,7 @@ pub async fn run(core: Arc<Core>, notify: impl Fn(Note) -> Result<()>) {
     loop {
         // Shown again next time if anything fails, better twice than never.
         if let Err(e) = tick(&core, &notify) {
-            eprintln!("Erinnerung: {e}");
+            eprintln!("Reminder: {e}");
         }
         tokio::time::sleep(EVERY).await;
     }
@@ -85,7 +86,7 @@ fn notes(todos: &[Due], now: DateTime<Local>, defaults: &Defaults) -> (Vec<i64>,
         let titles: Vec<&str> = ripe.iter().map(|(t, _)| t.title.as_str()).collect();
         let all = Note {
             id: None,
-            title: format!("{} To-dos stehen an", ripe.len()),
+            title: format!("{} {}", ripe.len(), t("To-dos stehen an", "to-dos are due")),
             body: titles.join(", "),
         };
         return (ids, vec![all]);
@@ -129,38 +130,47 @@ fn unix(local: NaiveDateTime) -> i64 {
         .map_or(i64::MAX, |d| d.timestamp())
 }
 
-fn words(at: NaiveDateTime, t: &Due, now: NaiveDateTime) -> String {
+fn words(at: NaiveDateTime, todo: &Due, now: NaiveDateTime) -> String {
     // Somebody else has to act, the user can only ask.
-    let waiting = t.kind == Kind::Waiting;
+    let waiting = todo.kind == Kind::Waiting;
     let days = (at.date() - now.date()).num_days();
+    let date = at.format(t("%d.%m.", "%-d %b"));
     let day = match days {
-        ..=0 if waiting => return "Noch offen. Nachfragen?".into(),
-        ..0 => return format!("Überfällig seit {}", at.format("%d.%m.")),
-        0 => "Heute".to_string(),
-        1 => "Morgen".to_string(),
-        _ => at.format("Am %d.%m.").to_string(),
+        ..=0 if waiting => {
+            return t("Noch offen. Nachfragen?", "Still open. Follow up?").into();
+        }
+        ..0 => return format!("{} {date}", t("Überfällig seit", "Overdue since")),
+        0 => t("Heute", "today").to_string(),
+        1 => t("Morgen", "tomorrow").to_string(),
+        _ => format!("{} {date}", t("Am", "on")),
     };
-    if waiting {
-        format!("{day} erwartet")
-    } else if t.time.is_some() {
-        format!("{day} um {} fällig", at.format("%H:%M"))
-    } else {
-        format!("{day} fällig")
+    let english = i18n::current() == "en";
+    match (waiting, todo.time.is_some()) {
+        (true, _) if english => format!("Expected {day}"),
+        (true, _) => format!("{day} erwartet"),
+        (_, true) if english => format!("Due {day} at {}", at.format("%H:%M")),
+        (_, true) => format!("{day} um {} fällig", at.format("%H:%M")),
+        _ if english => format!("Due {day}"),
+        _ => format!("{day} fällig"),
     }
 }
 
 /// Checks what the UI sends.
 pub fn check_time(s: &str) -> Result<()> {
-    time(s)
-        .map(|_| ())
-        .ok_or(Error::other("Uhrzeit ist ungültig."))
+    time(s).map(|_| ()).ok_or(Error::other(t(
+        "Uhrzeit ist ungültig.",
+        "The time is not valid.",
+    )))
 }
 
 pub fn check_before(minutes: i64) -> Result<()> {
     (0..=LONGEST)
         .contains(&minutes)
         .then_some(())
-        .ok_or(Error::other("Vorlauf ist ungültig."))
+        .ok_or(Error::other(t(
+            "Vorlauf ist ungültig.",
+            "The lead time is not valid.",
+        )))
 }
 
 #[cfg(test)]
@@ -224,6 +234,21 @@ mod tests {
         // Explicitly none beats the setting.
         let none = todo("2026-12-23", Some("14:00"), Some(0), "2026-12-22T12:00:00");
         assert_eq!(body(&none, "2026-12-23T13:30:00", 60), None);
+    }
+
+    #[test]
+    fn english_words() {
+        i18n::choose(Some("en"));
+        let t = todo(
+            "2026-12-23",
+            Some("14:00"),
+            Some(DAY),
+            "2026-12-21T12:00:00",
+        );
+        let on = |now| body(&t, now, 0).unwrap();
+        assert_eq!(on("2026-12-22T14:00:00"), "Due tomorrow at 14:00");
+        assert_eq!(on("2026-12-23T14:00:00"), "Due today at 14:00");
+        assert_eq!(on("2026-12-24T14:00:00"), "Overdue since 23 Dec");
     }
 
     #[test]

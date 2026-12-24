@@ -1,0 +1,3 @@
+/* What macOS shows when it asks for permission. */
+NSAppleEventsUsageDescription = "Noctado reads new mail from Apple Mail to suggest to-dos. The contents stay on this Mac.";
+NSMicrophoneUsageDescription = "Noctado listens while you dictate a to-do. The recording is turned into text on this Mac and not stored.";

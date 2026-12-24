@@ -2,11 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
   <key>LSAppNapIsDisabled</key>
   <true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Noctado liest neue Mails aus Apple Mail, um To-dos vorzuschlagen. Die Inhalte bleiben auf diesem Mac.</string>
+  <string>Noctado reads new mail from Apple Mail to suggest to-dos. The contents stay on this Mac.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Noctado hört zu, solange du ein To-do einsprichst. Die Aufnahme wird auf diesem Mac in Text verwandelt und nicht gespeichert.</string>
+  <string>Noctado listens while you dictate a to-do. The recording is turned into text on this Mac and not stored.</string>
 </dict>
 </plist>

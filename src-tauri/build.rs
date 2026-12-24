@@ -23,5 +23,5 @@ fn speech() {
         .args(["-o", "binaries/speech/noctado-speech"])
         .status()
         .is_ok_and(|s| s.success());
-    assert!(ok, "speech/main.swift braucht Xcode 26 oder neuer");
+    assert!(ok, "speech/main.swift needs Xcode 26 or newer");
 }

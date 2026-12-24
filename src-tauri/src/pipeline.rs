@@ -340,9 +340,10 @@ impl Core {
                 Err(_) => {
                     self.db.failed(id)?;
                     if !llm.alive() {
-                        return Err(Error::other(
+                        return Err(Error::other(crate::i18n::t(
                             "Modell ist abgestürzt, nächster Versuch gleich.",
-                        ));
+                            "The model crashed, next try in a moment.",
+                        )));
                     }
                 }
             }

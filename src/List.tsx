@@ -4,7 +4,8 @@ import { useLoaded } from "./History";
 import { type Mode, NewTodo } from "./NewTodo";
 import { Schedule } from "./Schedule";
 import { agoLabel, rowLabel, scheduleLabel, sourceLabel } from "./format";
-import { groups, nextMonday, tomorrow } from "./groups";
+import { type Name, groups, heading, nextMonday, tomorrow } from "./groups";
+import { quoted, t as tr } from "./i18n";
 
 /** Click into the text to change it. Enter or leaving saves, Esc brings the old one back. */
 function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }) {
@@ -14,7 +15,7 @@ function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       role="textbox"
-      aria-label="To-do bearbeiten"
+      aria-label={tr("To-do bearbeiten", "Edit to-do")}
       tabIndex={0}
       spellCheck={false}
       onKeyDown={(e) => {
@@ -45,9 +46,9 @@ function Done({ unsure, open, onOpen, onError }: { unsure: ReactNode[]; open: bo
     <section className="finished">
       <h2>
         <button aria-expanded={open} onClick={() => onOpen(!open)}>
-          Erledigt
+          {tr("Erledigt", "Done")}
         </button>
-        {unsure.length > 0 ? ` · ${unsure.length} zu bestätigen` : null}
+        {unsure.length > 0 ? tr(` · ${unsure.length} zu bestätigen`, ` · ${unsure.length} to confirm`) : null}
       </h2>
       {open ? (
         <ul>
@@ -57,7 +58,7 @@ function Done({ unsure, open, onOpen, onError }: { unsure: ReactNode[]; open: bo
               <span className="title">{t.title}</span>
               <span className="meta">{t.closed_at ? agoLabel(t.closed_at) : ""}</span>
               <button className="link" onClick={() => run(api.reopenTodo(t.id))}>
-                Wieder öffnen
+                {tr("Wieder öffnen", "Reopen")}
               </button>
             </li>
           ))}
@@ -70,12 +71,12 @@ function Done({ unsure, open, onOpen, onError }: { unsure: ReactNode[]; open: bo
 type Undo = { id: number; text: string; back: () => Promise<unknown> };
 
 const isDone = (t: Todo) => t.settled !== null || t.status === "open";
-const acceptLabel = (t: Todo) => (isDone(t) ? "Erledigt" : "Annehmen");
+const acceptLabel = (t: Todo) => (isDone(t) ? tr("Erledigt", "Done") : tr("Annehmen", "Accept"));
 
 function who(t: Todo): string {
-  if (!t.author) return "Von dir";
-  if (t.kind === "waiting") return `Von dir an ${t.author}`;
-  return t.kind === "promised" ? `Zugesagt an ${t.author}` : t.author;
+  if (!t.author) return tr("Von dir", "By you");
+  if (t.kind === "waiting") return tr(`Von dir an ${t.author}`, `By you to ${t.author}`);
+  return t.kind === "promised" ? tr(`Zugesagt an ${t.author}`, `Promised to ${t.author}`) : t.author;
 }
 
 export function List({
@@ -103,8 +104,8 @@ export function List({
   // The keys follow the order on the screen.
   const [showDone, setShowDone] = useState(false);
   const all = groups(view.todos);
-  const sections = all.filter((s) => s.name !== "Erledigt");
-  const settled = all.find((s) => s.name === "Erledigt")?.todos ?? [];
+  const sections = all.filter((s) => s.name !== "done");
+  const settled = all.find((s) => s.name === "done")?.todos ?? [];
   // Picked by a notification or an undo, it has to show.
   const unfolded = showDone || settled.some((t) => t.id === selected || t.also.some((a) => a.id === selected));
   const todos = [...sections.flatMap((s) => s.todos), ...(unfolded ? settled : [])];
@@ -153,16 +154,16 @@ export function List({
   }
   const move = (t: Todo, to: Status, text: string) =>
     act(t, text, api.setStatus(t.id, to), () => api.setStatus(t.id, t.status));
-  const accept = (t: Todo) => (isDone(t) ? move(t, "done", "Erledigt.") : move(t, "open", "Angenommen."));
+  const accept = (t: Todo) => (isDone(t) ? move(t, "done", tr("Erledigt.", "Done.")) : move(t, "open", tr("Angenommen.", "Accepted.")));
   const dismiss = (t: Todo) => {
-    if (t.settled !== null) act(t, "Bleibt offen.", api.declineDone(t.id, true), () => api.declineDone(t.id, false));
-    else if (t.status === "suggested") move(t, "dismissed", "Verworfen.");
+    if (t.settled !== null) act(t, tr("Bleibt offen.", "Stays open."), api.declineDone(t.id, true), () => api.declineDone(t.id, false));
+    else if (t.status === "suggested") move(t, "dismissed", tr("Verworfen.", "Dismissed."));
   };
   const postpone = (t: Todo, due: string, text: string) => {
     if (t.due !== due) act(t, text, api.postpone(t.id, due), () => api.postpone(t.id, t.due));
   };
-  const toTomorrow = (t: Todo) => postpone(t, tomorrow(), "Auf morgen verschoben.");
-  const toNextWeek = (t: Todo) => postpone(t, nextMonday(), "Auf Montag verschoben.");
+  const toTomorrow = (t: Todo) => postpone(t, tomorrow(), tr("Auf morgen verschoben.", "Moved to tomorrow."));
+  const toNextWeek = (t: Todo) => postpone(t, nextMonday(), tr("Auf Montag verschoben.", "Moved to Monday."));
   function revert() {
     const last = undo.at(-1);
     if (!last) return;
@@ -224,7 +225,7 @@ export function List({
     if (!open && current && current.settled !== null) setSelected(undefined);
   }
 
-  const row = (t: Todo, group: string) => (
+  const row = (t: Todo, group: Name) => (
     <li key={t.id} aria-current={t.id === current?.id} onClick={() => { setSelected(t.id); setDetails(true); }}>
       <button
         className={`dot ${t.settled !== null ? "settled" : t.status}`}
@@ -244,12 +245,12 @@ export function List({
   );
   const rows = sections.map((s) => (
     <section key={s.name}>
-      <h2>{s.name}</h2>
+      <h2>{heading(s.name)}</h2>
       <ul>{s.todos.map((t) => row(t, s.name))}</ul>
     </section>
   ));
 
-  const finished = <Done unsure={settled.map((t) => row(t, "Erledigt"))} open={unfolded} onOpen={fold} onError={setError} />;
+  const finished = <Done unsure={settled.map((t) => row(t, "done"))} open={unfolded} onOpen={fold} onError={setError} />;
 
   const add = adding ? (
     <NewTodo
@@ -263,11 +264,11 @@ export function List({
   ) : (
     <div className="add">
       <button onClick={() => onAdd("type")}>
-        <kbd>N</kbd> Neues To-do
+        <kbd>N</kbd> {tr("Neues To-do", "New to-do")}
       </button>
       {speech ? (
         <button onClick={() => onAdd("speak")}>
-          <kbd>S</kbd> Sprechen
+          <kbd>S</kbd> {tr("Sprechen", "Speak")}
         </button>
       ) : null}
     </div>
@@ -285,15 +286,15 @@ export function List({
           {details ? <aside>
             <header>
               <p className="who">{[who(current), sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
-              <button aria-label="Details schließen" title="Schließen Esc" onClick={() => setDetails(false)}>
+              <button aria-label={tr("Details schließen", "Close details")} title={tr("Schließen Esc", "Close Esc")} onClick={() => setDetails(false)}>
                 ×
               </button>
             </header>
             <Title key={`${current.id} ${current.title}`} todo={current} onSave={(title) => run(api.renameTodo(current.id, title))} />
-            {!current.author || current.quote === current.title ? null : <p className="quote">„{current.quote}“</p>}
+            {!current.author || current.quote === current.title ? null : <p className="quote">{quoted(current.quote)}</p>}
             {current.settled !== null ? (
               <p className="settled">
-                Scheint erledigt: „{current.settled}“
+                {tr("Scheint erledigt", "Seems done")}: {quoted(current.settled)}
               </p>
             ) : null}
             {current.id === editing ? (
@@ -305,25 +306,25 @@ export function List({
                 </button>
                 {current.settled !== null || current.status === "suggested" ? (
                   <button onClick={() => dismiss(current)}>
-                    <kbd>X</kbd> {current.settled !== null ? "Noch offen" : "Verwerfen"}
+                    <kbd>X</kbd> {current.settled !== null ? tr("Noch offen", "Still open") : tr("Verwerfen", "Dismiss")}
                   </button>
                 ) : null}
                 <button onClick={() => editDate(current)}>
-                  <kbd>D</kbd> {scheduleLabel(current) ? `${current.kind === "waiting" ? "Nachfragen: " : ""}${scheduleLabel(current)}` : "Datum setzen"}
+                  <kbd>D</kbd> {scheduleLabel(current) ? `${current.kind === "waiting" ? tr("Nachfragen: ", "Follow up: ") : ""}${scheduleLabel(current)}` : tr("Datum setzen", "Set date")}
                 </button>
                 {current.due === tomorrow() ? null : (
                   <button onClick={() => toTomorrow(current)}>
-                    <kbd>M</kbd> Auf morgen
+                    <kbd>M</kbd> {tr("Auf morgen", "To tomorrow")}
                   </button>
                 )}
                 {current.due === nextMonday() ? null : (
                   <button onClick={() => toNextWeek(current)}>
-                    <kbd>W</kbd> Auf nächste Woche
+                    <kbd>W</kbd> {tr("Auf nächste Woche", "To next week")}
                   </button>
                 )}
                 {original ? (
                   <button onClick={() => run(api.openSource(original.id))}>
-                    <kbd>O</kbd> Original öffnen
+                    <kbd>O</kbd> {tr("Original öffnen", "Open original")}
                   </button>
                 ) : null}
               </div>
@@ -331,17 +332,17 @@ export function List({
             {current.also.map((a) => (
               <section key={a.id} className="also">
                 <p className="who">
-                  {a.author ? `Auch von ${a.author}, ${sourceLabel(a.source)}` : "Auch von dir notiert"}
+                  {a.author ? tr(`Auch von ${a.author}, ${sourceLabel(a.source)}`, `Also from ${a.author}, ${sourceLabel(a.source)}`) : tr("Auch von dir notiert", "Also noted by you")}
                 </p>
-                <p>„{a.quote}“</p>
+                <p>{quoted(a.quote)}</p>
                 <div>
                   {a.url && a.id !== original?.id ? (
                     <button className="link" onClick={() => run(api.openSource(a.id))}>
-                      Öffnen
+                      {tr("Öffnen", "Open")}
                     </button>
                   ) : null}
                   <button className="link" onClick={() => run(api.splitTodo(a.id))}>
-                    Als eigenes To-do
+                    {tr("Als eigenes To-do", "As its own to-do")}
                   </button>
                 </div>
               </section>
@@ -352,8 +353,8 @@ export function List({
         <main className="cols wide">
           <div className="list none">
             <div className="empty">
-              <strong>Nichts offen.</strong>
-              Neue Vorschläge erscheinen hier von selbst.
+              <strong>{tr("Nichts offen.", "Nothing open.")}</strong>
+              {tr("Neue Vorschläge erscheinen hier von selbst.", "New suggestions show up here by themselves.")}
             </div>
             {finished}
           </div>
@@ -381,39 +382,39 @@ function Footer(p: {
 
   const broken = (!model_ready && live.downloading === null) || !connected(p.view) || live.outlook_error || live.mail_error || live.teams_error;
   const status = live.downloading !== null
-    ? `Modell lädt, ${Math.floor((100 * live.downloading) / p.view.model_size)} %.`
+    ? tr("Modell lädt, ", "Model is loading, ") + `${Math.floor((100 * live.downloading) / p.view.model_size)} %.`
     : !model_ready
-    ? "Modell fehlt."
+    ? tr("Modell fehlt.", "The model is missing.")
     : !connected(p.view)
-      ? "Keine Quelle verbunden."
+      ? tr("Keine Quelle verbunden.", "No source connected.")
       : (live.outlook_error ??
         live.mail_error ??
         live.teams_error ??
         live.error ??
         (waiting > 0
-          ? `Liest ${waiting} ${waiting === 1 ? "Nachricht" : "Nachrichten"} …`
+          ? tr(`Liest ${waiting} ${waiting === 1 ? "Nachricht" : "Nachrichten"} …`, `Reading ${waiting} ${waiting === 1 ? "message" : "messages"} …`)
           : failed > 0
-            ? `${failed} ${failed === 1 ? "Nachricht" : "Nachrichten"} nicht lesbar.`
+            ? tr(`${failed} ${failed === 1 ? "Nachricht" : "Nachrichten"} nicht lesbar.`, `${failed} ${failed === 1 ? "message" : "messages"} could not be read.`)
           : live.update_error
             ? live.update_error
           : live.update
-            ? live.updating ? `Noctado ${live.update} wird geladen …` : `Noctado ${live.update} ist da.`
+            ? live.updating ? tr(`Noctado ${live.update} wird geladen …`, `Loading Noctado ${live.update} …`) : tr(`Noctado ${live.update} ist da.`, `Noctado ${live.update} is out.`)
           : live.checked_at
-            ? `Läuft lokal. Zuletzt geprüft ${agoLabel(live.checked_at)}`
-            : "Läuft lokal."));
+            ? tr("Läuft lokal. Zuletzt geprüft ", "Runs locally. Last checked ") + agoLabel(live.checked_at)
+            : tr("Läuft lokal.", "Runs locally.")));
   return (
     <footer aria-live="polite">
       <span>{p.error ?? p.undo?.text ?? status}</span>
       {p.undo ? (
         <button onClick={p.onUndo}>
-          Rückgängig <kbd>Z</kbd>
+          {tr("Rückgängig", "Undo")} <kbd>Z</kbd>
         </button>
       ) : broken ? (
-        <button onClick={p.onSetup}>Einrichten</button>
+        <button onClick={p.onSetup}>{tr("Einrichten", "Set up")}</button>
       ) : failed > 0 && waiting === 0 ? (
-        <button onClick={p.onLog}>Ansehen</button>
+        <button onClick={p.onLog}>{tr("Ansehen", "View")}</button>
       ) : live.update && !live.updating && !live.error && waiting === 0 ? (
-        <button onClick={() => void api.installUpdate()}>{live.update_error ? "Erneut versuchen" : "Aktualisieren"}</button>
+        <button onClick={() => void api.installUpdate()}>{live.update_error ? tr("Erneut versuchen", "Try again") : tr("Aktualisieren", "Update")}</button>
       ) : null}
     </footer>
   );

@@ -11,12 +11,18 @@ use serde::Deserialize;
 use super::Message;
 use super::microsoft::{Access, Graph};
 use crate::error::{Error, Result};
+use crate::i18n::t;
 
 pub const SOURCE: &str = "teams";
 pub const ACCESS: Access = Access {
     scope: "offline_access User.Read Chat.Read",
     accounts: "organizations",
-    denied: "Kein Zugriff auf Teams-Chats. Meist fehlt die Admin-Freigabe.",
+    denied: || {
+        t(
+            "Kein Zugriff auf Teams-Chats. Meist fehlt die Admin-Freigabe.",
+            "No access to Teams chats. Usually an admin has to approve first.",
+        )
+    },
 };
 /// The user's own lines are marked with this instead of a name.
 pub const ME: &str = "User";
@@ -231,11 +237,11 @@ impl Chat {
                 0 if mine && topic.is_empty() => "Chat".into(),
                 0 if mine => topic.into(),
                 0..=2 => authors.join(", "),
-                n => format!("{} und {} weitere", authors[0], n - 1),
+                n => super::and_more(authors[0], n - 1),
             },
             subject: match (topic, self.chat_type.as_deref()) {
                 ("", Some("oneOnOne") | None) => String::new(),
-                ("", _) => "Gruppenchat".into(),
+                ("", _) => t("Gruppenchat", "Group chat").into(),
                 (topic, _) => topic.into(),
             },
             body: text(lines),
@@ -323,7 +329,7 @@ pub fn own_lines(body: &str) -> String {
 
 /// Whether a failed check is about the login and not about one chat.
 pub fn is_denied(e: &Error) -> bool {
-    matches!(e, Error::Other(text) if text == ACCESS.denied)
+    matches!(e, Error::Other(text) if text == (ACCESS.denied)())
 }
 
 #[cfg(test)]

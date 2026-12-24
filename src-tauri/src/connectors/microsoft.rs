@@ -10,6 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use crate::error::{Error, Result};
+use crate::i18n::t;
 
 const LOGIN: &str = "https://login.microsoftonline.com";
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -21,7 +22,7 @@ pub struct Access {
     /// "common", or "organizations" where personal accounts are not supported.
     pub accounts: &'static str,
     /// Shown when Microsoft refuses.
-    pub denied: &'static str,
+    pub denied: fn() -> &'static str,
 }
 
 /// One login with one permission. Each source has its own, so that Teams never
@@ -101,7 +102,12 @@ impl Graph {
 
         let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(&listener, &state))
             .await
-            .map_err(|_| Error::other("Anmeldung abgelaufen, bitte noch einmal."))??;
+            .map_err(|_| {
+                Error::other(t(
+                    "Anmeldung abgelaufen, bitte noch einmal.",
+                    "The sign-in timed out, please try again.",
+                ))
+            })??;
         me.renew(&[
             ("grant_type", "authorization_code"),
             ("code", &code),
@@ -110,9 +116,10 @@ impl Graph {
         ])
         .await?;
         if me.refresh_token.is_empty() {
-            return Err(Error::other(
+            return Err(Error::other(t(
                 "Microsoft hat keine dauerhafte Anmeldung erlaubt.",
-            ));
+                "Microsoft did not allow a lasting sign-in.",
+            )));
         }
         Ok(me)
     }
@@ -156,7 +163,10 @@ impl Graph {
     pub(super) async fn get(&mut self, url: &str) -> Result<Response> {
         // Cursors come from the database; never send the token anywhere but Graph.
         if !url.starts_with(&format!("{}/", self.base)) {
-            return Err(Error::other("Unerwartete Adresse von Microsoft."));
+            return Err(Error::other(t(
+                "Unerwartete Adresse von Microsoft.",
+                "Unexpected address from Microsoft.",
+            )));
         }
         for retry in [false, true] {
             if retry
@@ -222,7 +232,7 @@ impl Graph {
                     .and_then(|v| v.to_str().ok()?.parse().ok());
                 Err(Error::Throttled(wait.unwrap_or(60).clamp(1, 3600)))
             }
-            StatusCode::FORBIDDEN => Err(Error::other(self.access_to.denied)),
+            StatusCode::FORBIDDEN => Err(Error::other((self.access_to.denied)())),
             _ => Ok(res.error_for_status()?),
         }
     }
@@ -246,11 +256,20 @@ async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String> {
         let answer = parse_redirect(&String::from_utf8_lossy(&buf[..n]), state);
         // Browsers also ask for /favicon.ico; anything without our state is not the answer.
         let (status, text) = match &answer {
-            None => ("404 Not Found", "Nicht gefunden."),
-            Some(Ok(_)) => ("200 OK", "Angemeldet. Du kannst dieses Fenster schließen."),
+            None => ("404 Not Found", t("Nicht gefunden.", "Not found.")),
+            Some(Ok(_)) => (
+                "200 OK",
+                t(
+                    "Angemeldet. Du kannst dieses Fenster schließen.",
+                    "Signed in. You can close this window.",
+                ),
+            ),
             Some(Err(_)) => (
                 "200 OK",
-                "Anmeldung nicht möglich. Details stehen in Noctado.",
+                t(
+                    "Anmeldung nicht möglich. Details stehen in Noctado.",
+                    "Sign-in failed. Noctado shows the details.",
+                ),
             ),
         };
         let page =

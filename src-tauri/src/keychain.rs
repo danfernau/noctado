@@ -45,5 +45,8 @@ pub fn clear(source: &str) -> Result<()> {
 }
 
 fn failed(e: security_framework::base::Error) -> Error {
-    Error::other(format!("Schlüsselbund: {e}"))
+    Error::other(format!(
+        "{}: {e}",
+        crate::i18n::t("Schlüsselbund", "Keychain")
+    ))
 }

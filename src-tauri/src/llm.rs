@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use tokio::process::{Child, Command};
 
 use crate::error::{Error, Result};
+use crate::i18n::t;
 
 /// Tokens per request: clipped mail, prompt and answer fit with room to spare.
 const CONTEXT: usize = 8192;
@@ -47,7 +48,12 @@ impl Llm {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| Error::other(format!("Modell startet nicht: {e}")))?;
+            .map_err(|e| {
+                Error::other(format!(
+                    "{}: {e}",
+                    t("Modell startet nicht", "The model does not start")
+                ))
+            })?;
         if let Some(pid) = child.id() {
             spawned(pid);
         }
@@ -70,7 +76,11 @@ impl Llm {
         while start.elapsed() < START_TIMEOUT {
             if let Some(status) = self.child.try_wait()? {
                 return Err(Error::other(format!(
-                    "Modell beendet sich beim Start ({status})."
+                    "{} ({status}).",
+                    t(
+                        "Modell beendet sich beim Start",
+                        "The model quits at the start"
+                    )
                 )));
             }
             let health = self.http.get(format!("{}/health", self.base)).send().await;
@@ -79,7 +89,10 @@ impl Llm {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        Err(Error::other("Modell antwortet nicht."))
+        Err(Error::other(t(
+            "Modell antwortet nicht.",
+            "The model does not answer.",
+        )))
     }
 
     pub fn alive(&mut self) -> bool {
@@ -119,6 +132,11 @@ impl Llm {
         reply["choices"][0]["message"]["content"]
             .as_str()
             .map(Into::into)
-            .ok_or_else(|| Error::other("Modell hat nichts geliefert."))
+            .ok_or_else(|| {
+                Error::other(t(
+                    "Modell hat nichts geliefert.",
+                    "The model returned nothing.",
+                ))
+            })
     }
 }

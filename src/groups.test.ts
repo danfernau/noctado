@@ -11,13 +11,13 @@ const names = (dues: (string | null)[], now: Date) =>
 test("days fall into the week they belong to", () => {
   const wednesday = new Date(2026, 11, 23, 23, 30);
   expect(names(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-27", "2026-12-28", "2027-01-03", "2027-01-04", null], wednesday)).toEqual([
-    ["Überfällig", 1], ["Heute", 1], ["Morgen", 1], ["Diese Woche", 2], ["Nächste Woche", 2], ["Später", 1], ["Ohne Datum", 1],
+    ["overdue", 1], ["today", 1], ["tomorrow", 1], ["week", 2], ["nextWeek", 2], ["later", 1], ["undated", 1],
   ]);
 });
 
 test("on Sunday tomorrow is Monday and this week is over", () => {
   const sunday = new Date(2026, 11, 27, 12);
-  expect(names(["2026-12-28", "2026-12-29", "2027-01-03", "2027-01-04"], sunday)).toEqual([["Morgen", 1], ["Nächste Woche", 2], ["Später", 1]]);
+  expect(names(["2026-12-28", "2026-12-29", "2027-01-03", "2027-01-04"], sunday)).toEqual([["tomorrow", 1], ["nextWeek", 2], ["later", 1]]);
   expect(nextMonday(sunday)).toBe("2026-12-28");
   expect(nextMonday(new Date(2026, 11, 28))).toBe("2027-01-04");
   expect(tomorrow(new Date(2026, 11, 31, 23, 59))).toBe("2027-01-01");
@@ -30,5 +30,5 @@ test("suggestions come first, then waiting, and what seems done last", () => {
     todo(3, null, { status: "suggested" }),
     todo(4, null, { status: "suggested", settled: "ist raus" }),
   ], new Date(2026, 11, 23));
-  expect(got.map((g) => g.name)).toEqual(["Vorschläge", "Ohne Datum", "Warte auf", "Erledigt"]);
+  expect(got.map((g) => g.name)).toEqual(["suggested", "undated", "waiting", "done"]);
 });

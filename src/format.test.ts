@@ -1,7 +1,9 @@
-import { expect, test } from "vitest";
-import { agoLabel, dueLabel, isoDay, leftLabel, rowLabel, scheduleLabel } from "./format";
+import { afterEach, expect, test } from "vitest";
+import { agoLabel, dueLabel, gb, isoDay, leftLabel, rowLabel, scheduleLabel } from "./format";
+import { setLanguage } from "./i18n";
 
 const now = new Date(2026, 11, 22, 23, 30);
+afterEach(() => setLanguage("de"));
 
 test("due dates read like speech", () => {
   expect(dueLabel(null, now)).toBe("");
@@ -25,9 +27,9 @@ test("date, time and rhythm in one line", () => {
 
 test("rows do not repeat their heading", () => {
   const s = { due: "2026-12-22", time: "14:00", repeat: "week" as const };
-  expect(rowLabel(s, "Heute", now)).toBe("14:00, wöchentlich");
-  expect(rowLabel({ ...s, due: "2026-12-20" }, "Überfällig", now)).toBe("20. Dez.");
-  expect(rowLabel(s, "Vorschläge", now)).toBe("Heute 14:00, wöchentlich");
+  expect(rowLabel(s, "today", now)).toBe("14:00, wöchentlich");
+  expect(rowLabel({ ...s, due: "2026-12-20" }, "overdue", now)).toBe("20. Dez.");
+  expect(rowLabel(s, "suggested", now)).toBe("Heute 14:00, wöchentlich");
 });
 
 test("the day is local, also late in the evening", () => {
@@ -48,4 +50,15 @@ test("time left of the download", () => {
   expect(leftLabel(start, 1000, 4000, 60_000)).toBe("");
   expect(leftLabel(start, 2000, 4000, 60_000)).toBe(", noch etwa 2 min");
   expect(leftLabel(start, 3900, 4000, 60_000)).toBe(", noch unter 1 min");
+});
+
+test("the same in English", () => {
+  setLanguage("en");
+  expect(dueLabel("2026-12-21", now)).toBe("Overdue");
+  expect(dueLabel("2026-12-29", now)).toBe("29 Dec");
+  expect(scheduleLabel({ due: "2026-12-28", time: "14:00", repeat: "week" }, now)).toBe("Mon 14:00, weekly");
+  expect(rowLabel({ due: "2026-12-20", time: null, repeat: null }, "overdue", now)).toBe("20 Dec");
+  expect(agoLabel(0, 86_400_000)).toBe("1 day ago");
+  expect(leftLabel({ at: 0, bytes: 1000 }, 2000, 4000, 60_000)).toBe(", about 2 min left");
+  expect(gb(3_032_091_584)).toBe("3.0");
 });

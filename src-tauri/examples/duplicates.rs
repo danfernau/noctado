@@ -53,17 +53,17 @@ async fn main() {
             }
             (Some(_), None) => {
                 missed += 1;
-                "DOPPELT    "
+                "NOT FOUND"
             }
             _ => {
                 swallowed += 1;
-                "VERSCHLUCKT"
+                "SWALLOWED"
             }
         };
         println!("{word} {}: {raw}", c.new.title);
     }
     println!(
-        "\n{} Fälle, {:.1} s/Fall\nDoppelte erkannt: {found}/{}\nFälschlich zusammengelegt: {swallowed}/{}",
+        "\n{} cases, {:.1} s/case\nDuplicates found: {found}/{}\nWrongly merged: {swallowed}/{}",
         cases.len(),
         start.elapsed().as_secs_f64() / cases.len() as f64,
         found + missed,

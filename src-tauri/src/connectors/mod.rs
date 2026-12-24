@@ -3,6 +3,8 @@ pub mod microsoft;
 pub mod outlook;
 pub mod teams;
 
+use crate::i18n::t;
+
 /// One message from any source, already reduced to plain text.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Message {
@@ -38,6 +40,12 @@ impl Message {
     }
 }
 
+/// "Jana Keller und 3 weitere"
+fn and_more(first: &str, more: usize) -> String {
+    let (and, others) = (t("und", "and"), t("weitere", "others"));
+    format!("{first} {and} {more} {others}")
+}
+
 /// Completes a mail the user sent. `from` is their address, `to` name and address of others.
 /// The id differs from the received copy, or a mail to oneself would hide it from the inbox.
 fn sent(mut m: Message, from: &str, to: &[(String, String)]) -> Message {
@@ -49,7 +57,7 @@ fn sent(mut m: Message, from: &str, to: &[(String, String)]) -> Message {
     m.external_id = format!("sent:{}", m.external_id);
     m.author = match others.len() {
         0..=2 => others.join(", "),
-        n => format!("{} und {} weitere", others[0], n - 1),
+        n => and_more(others[0], n - 1),
     };
     m.mine = true;
     // Notes to oneself come in through the inbox.

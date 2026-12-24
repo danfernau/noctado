@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::error::{Error, Result};
+use crate::i18n::t;
 use crate::pipeline::{Core, UPDATED};
 
 const EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -87,9 +88,10 @@ async fn find(app: &AppHandle) -> Result<Option<Update>> {
 
 async fn replace(app: &AppHandle, core: &Core) -> Result<bool> {
     if !replaceable(&std::env::current_exe()?) {
-        return Err(Error::other(
+        return Err(Error::other(t(
             "Noctado zuerst in den Ordner „Programme“ ziehen und von dort öffnen.",
-        ));
+            "Move Noctado to the Applications folder first and open it from there.",
+        )));
     }
     // Asked again: what was found hours ago may have been replaced since.
     let Some(mut update) = find(app).await? else {
@@ -113,7 +115,10 @@ fn replaceable(exe: &Path) -> bool {
 }
 
 fn failed(e: tauri_plugin_updater::Error) -> Error {
-    Error::other(format!("Update fehlgeschlagen: {e}"))
+    Error::other(format!(
+        "{}: {e}",
+        t("Update fehlgeschlagen", "The update failed")
+    ))
 }
 
 /// True once after an update: the user clicked in the window, so it has to come back even if

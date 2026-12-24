@@ -1,7 +1,7 @@
 // Turns speech into text with the model built into macOS 26. Nothing leaves the Mac.
 //
 //   noctado-speech check          prints "ok" if this Mac can do it
-//   noctado-speech listen         microphone, until stdin closes
+//   noctado-speech listen [de|en] microphone, until stdin closes
 //   noctado-speech file <wav>     same path without a microphone, for tests
 //
 // Closing stdin ends the recording, so the microphone is also released when Noctado dies.
@@ -18,15 +18,20 @@ func say(_ key: String, _ value: String) {
   FileHandle.standardOutput.write(line + Data([10]))
 }
 
-func locale() async -> Locale? {
-  for id in Locale.preferredLanguages + ["de_DE"] {
+/// `wanted`: "de" or "en", if the user chose one in Noctado. With the region of the Mac if that fits.
+func locale(_ wanted: String? = nil) async -> Locale? {
+  var ids = Locale.preferredLanguages
+  if let wanted {
+    ids = ids.filter { $0.hasPrefix(wanted) } + [wanted == "en" ? "en_US" : "de_DE"] + ids
+  }
+  for id in ids + ["de_DE"] {
     if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: id)) { return l }
   }
   return nil
 }
 
-func transcribe(file: String?) async throws {
-  guard let locale = await locale() else { throw Failure(code: "unsupported") }
+func transcribe(file: String?, language: String?) async throws {
+  guard let locale = await locale(language) else { throw Failure(code: "unsupported") }
   // Not the progressive preset: its fast results get more words wrong.
   let transcriber = SpeechTranscriber(
     locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
@@ -117,7 +122,9 @@ case "check":
   print(ok && known ? "ok" : "no")
 case "listen", "file":
   do {
-    try await transcribe(file: args.first == "file" ? args.last : nil)
+    let file = args.first == "file"
+    let rest = Array(args.dropFirst())
+    try await transcribe(file: file ? rest.first : nil, language: file ? nil : rest.first)
   } catch {
     say("error", (error as? Failure)?.code ?? error.localizedDescription)
     exit(1)

@@ -115,14 +115,14 @@ async fn main() {
                     if every != w.repeat.as_deref() {
                         rhythm_wrong += 1;
                         println!(
-                            "RHYTHMUS #{i:<2} {}: {every:?} statt {:?}, Worte {:?}",
+                            "RHYTHMUS #{i:<2} {}: {every:?} not {:?}, Worte {:?}",
                             f.title, w.repeat, f.repeat
                         );
                     }
                     if w.time.is_some() && f.time != w.time {
                         time_wrong += 1;
                         println!(
-                            "ZEIT   #{i:<2} {}: {:?} statt {:?}",
+                            "ZEIT   #{i:<2} {}: {:?} not {:?}",
                             f.title, f.time, w.time
                         );
                     }
@@ -134,18 +134,18 @@ async fn main() {
                             f.due.as_deref().unwrap_or("-")
                         );
                     } else {
-                        println!("DATUM  #{i:<2} {}: {:?} statt {:?}", f.title, f.due, w.due);
+                        println!("DATE   #{i:<2} {}: {:?} not {:?}", f.title, f.due, w.due);
                     }
                 }
                 None => {
                     wrong += 1;
-                    println!("FALSCH #{i:<2} {} <- {:?}", f.title, f.quote);
+                    println!("WRONG  #{i:<2} {} <- {:?}", f.title, f.quote);
                 }
             }
         }
         for w in open {
             missed += 1;
-            println!("FEHLT  #{i:<2} {:?}", w.any);
+            println!("MISSED #{i:<2} {:?}", w.any);
         }
     }
     let pct = |a: usize, b: usize| {
@@ -156,9 +156,9 @@ async fn main() {
         }
     };
     println!(
-        "\n{} Nachrichten, {:.1} s/Nachricht\nVorschläge korrekt: {:.0} % ({hit}/{})\n\
-         To-dos gefunden:    {:.0} % ({hit}/{})\nDatum korrekt:      {:.0} % ({due_ok}/{hit})\n\
-         Ohne Beleg verworfen: {dropped}",
+        "\n{} messages, {:.1} s/message\nSuggestions right:  {:.0} % ({hit}/{})\n\
+         To-dos found:       {:.0} % ({hit}/{})\nDate right:         {:.0} % ({due_ok}/{hit})\n\
+         Dropped, no quote:  {dropped}",
         cases.len(),
         took / cases.len() as f64,
         pct(hit, hit + wrong),
@@ -168,7 +168,7 @@ async fn main() {
         pct(due_ok, hit),
     );
     println!(
-        "Rhythmus falsch:    {rhythm_wrong} von {hit}, davon {regular} regelmäßig. Uhrzeit falsch: {time_wrong}"
+        "Rhythm wrong:       {rhythm_wrong} of {hit}, {regular} of them regular. Time wrong: {time_wrong}"
     );
     llm.stop().await;
 }

@@ -3,6 +3,7 @@ import { api, connected, on, onSelect, type View } from "./api";
 import { History, type Look } from "./History";
 import { List } from "./List";
 import type { Mode } from "./NewTodo";
+import { setLanguage, t } from "./i18n";
 import { Moon } from "./Moon";
 import { Setup } from "./Setup";
 import { Welcome } from "./Welcome";
@@ -55,7 +56,13 @@ export function App() {
     setDetails(true);
   }, [show]);
   const load = useCallback(() => {
-    api.view().then(setView, (e) => setError(String(e)));
+    api.view().then(
+      (v) => {
+        setLanguage(v.language);
+        setView(v);
+      },
+      (e) => setError(String(e)),
+    );
   }, []);
 
   useEffect(() => {
@@ -116,10 +123,10 @@ export function App() {
   return (
     <>
       <div className="titlebar" data-tauri-drag-region>
-        <button aria-label="Erledigt und Gelesen" aria-pressed={look !== undefined} title="Suchen, Erledigtes, Gelesenes ⌘F" onClick={() => (look ? show(false) : lookBack("todos"))}>
+        <button aria-label={t("Erledigt und Gelesen", "Done and read")} aria-pressed={look !== undefined} title={t("Suchen, Erledigtes, Gelesenes ⌘F", "Search, done, read ⌘F")} onClick={() => (look ? show(false) : lookBack("todos"))}>
           {CLOCK}
         </button>
-        <button aria-label="Einstellungen" aria-pressed={settings && !look} title="Einstellungen ⌘," onClick={() => show(look !== undefined || !settings)}>
+        <button aria-label={t("Einstellungen", "Settings")} aria-pressed={settings && !look} title={t("Einstellungen ⌘,", "Settings ⌘,")} onClick={() => show(look !== undefined || !settings)}>
           {GEAR}
         </button>
       </div>

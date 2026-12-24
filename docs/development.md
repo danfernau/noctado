@@ -35,6 +35,8 @@ pnpm demo                     # only the interface, in the browser, with invente
 | `src-tauri/src/update.rs` | finds and installs new versions |
 | `src-tauri/src/legacy.rs` | takes over data from Nox, the app's name until December 2026 |
 | `src/` | the interface, without access to network or tokens |
+| `src/i18n.ts`, `src-tauri/src/i18n.rs` | `t("deutsch", "english")`: both texts stand where they are used |
+| `src-tauri/lang/` | texts macOS shows when it asks for permission |
 | `demo/` | stands in for the Rust side in `pnpm demo` |
 
 ## Releasing

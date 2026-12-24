@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, on, type Past, type Quality, type Read, type View } from "./api";
 import { agoLabel, sourceLabel } from "./format";
+import { t as tr } from "./i18n";
 
 export type Look = "todos" | "log";
 
-const STATUS: Record<Past["status"], string> = { suggested: "Vorschlag", open: "Offen", done: "Erledigt", dismissed: "Verworfen" };
+const statusLabel = (s: Past["status"]) =>
+  ({ suggested: tr("Vorschlag", "Suggestion"), open: tr("Offen", "Open"), done: tr("Erledigt", "Done"), dismissed: tr("Verworfen", "Dismissed") })[s];
 
 /** The finished to-dos and what Noctado has read, both searchable. */
 export function History(p: { view: View; look: Look; onLook: (look: Look) => void; onShow: (id: number) => void }) {
@@ -19,15 +21,15 @@ export function History(p: { view: View; look: Look; onLook: (look: Look) => voi
       <header>
         {(["todos", "log"] as const).map((l) => (
           <button key={l} aria-pressed={p.look === l} onClick={() => p.onLook(l)}>
-            {l === "todos" ? "Erledigt" : "Gelesen"}
+            {l === "todos" ? tr("Erledigt", "Done") : tr("Gelesen", "Read")}
           </button>
         ))}
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Suchen"
-          placeholder={p.look === "todos" ? "Alle To-dos durchsuchen" : "Nachrichten durchsuchen"}
+          aria-label={tr("Suchen", "Search")}
+          placeholder={p.look === "todos" ? tr("Alle To-dos durchsuchen", "Search all to-dos") : tr("Nachrichten durchsuchen", "Search messages")}
           autoComplete="off"
           spellCheck={false}
           autoFocus
@@ -69,7 +71,7 @@ type ListProps = { query: string; run: (action: Promise<unknown>) => void; onSho
 function Todos({ query, run, onShow }: ListProps) {
   const past = useLoaded(() => api.pastTodos(query), query, run);
   if (!past) return null;
-  if (past.length === 0) return <p className="none">{query.trim() ? "Nichts gefunden." : "Noch nichts erledigt."}</p>;
+  if (past.length === 0) return <p className="none">{query.trim() ? tr("Nichts gefunden.", "Nothing found.") : tr("Noch nichts erledigt.", "Nothing done yet.")}</p>;
   return (
     <ul>
       {past.map((t) => {
@@ -79,11 +81,11 @@ function Todos({ query, run, onShow }: ListProps) {
             <div>
               <p className="title">{t.title}</p>
               <p className="meta">
-                {[STATUS[t.status] + (t.closed_at ? ` ${agoLabel(t.closed_at)}` : ""), t.author, sourceLabel(t.source)].filter(Boolean).join(" · ")}
+                {[statusLabel(t.status) + (t.closed_at ? ` ${agoLabel(t.closed_at)}` : ""), t.author, sourceLabel(t.source)].filter(Boolean).join(" · ")}
               </p>
             </div>
             <button className="link" onClick={() => (closed ? run(api.reopenTodo(t.id)) : onShow(t.id))}>
-              {closed ? "Wieder öffnen" : "Zeigen"}
+              {closed ? tr("Wieder öffnen", "Reopen") : tr("Zeigen", "Show")}
             </button>
           </li>
         );
@@ -94,9 +96,9 @@ function Todos({ query, run, onShow }: ListProps) {
 
 function outcome(m: Read): string {
   if (m.todos.length > 0) return `→ ${m.todos.join(", ")}`;
-  if (m.state === "failed") return "Konnte nicht gelesen werden";
-  if (m.state === "pending") return "Wird noch gelesen";
-  return m.state === "skipped" ? "Übersprungen, automatische oder leere Nachricht" : "Kein To-do";
+  if (m.state === "failed") return tr("Konnte nicht gelesen werden", "Could not be read");
+  if (m.state === "pending") return tr("Wird noch gelesen", "Still to be read");
+  return m.state === "skipped" ? tr("Übersprungen, automatische oder leere Nachricht", "Skipped, automatic or empty message") : tr("Kein To-do", "No to-do");
 }
 
 function Log({ query, run, onShow }: ListProps) {
@@ -109,29 +111,29 @@ function Log({ query, run, onShow }: ListProps) {
   return (
     <>
       {query.trim() ? null : <Numbers quality={log.quality} />}
-      {log.messages.length === 0 ? <p className="none">{query.trim() ? "Nichts gefunden." : "Noch nichts gelesen."}</p> : null}
+      {log.messages.length === 0 ? <p className="none">{query.trim() ? tr("Nichts gefunden.", "Nothing found.") : tr("Noch nichts gelesen.", "Nothing read yet.")}</p> : null}
       <ul>
         {log.messages.map((m) => (
           <li key={m.id}>
             <div>
-              <p className="title">{m.subject || m.snippet || "Ohne Betreff"}</p>
-              <p className="meta">{[m.mine ? `Von dir an ${m.author}` : m.author, sourceLabel(m.source), agoLabel(m.sent_at)].filter(Boolean).join(" · ")}</p>
+              <p className="title">{m.subject || m.snippet || tr("Ohne Betreff", "No subject")}</p>
+              <p className="meta">{[m.mine ? tr(`Von dir an ${m.author}`, `By you to ${m.author}`) : m.author, sourceLabel(m.source), agoLabel(m.sent_at)].filter(Boolean).join(" · ")}</p>
               <p className={m.state === "failed" && m.todos.length === 0 ? "error" : "meta"}>{outcome(m)}</p>
             </div>
             <span>
               {m.state === "failed" ? (
                 <button className="link" onClick={() => run(api.retryMessage(m.id))}>
-                  Erneut lesen
+                  {tr("Erneut lesen", "Read again")}
                 </button>
               ) : null}
               {m.todos.length === 0 && m.state !== "pending" ? (
                 <button className="link" onClick={() => run(api.todoFromMessage(m.id).then(onShow))}>
-                  To-do daraus machen
+                  {tr("To-do daraus machen", "Make it a to-do")}
                 </button>
               ) : null}
               {m.link ? (
                 <button className="link" onClick={() => run(api.openMessage(m.id))}>
-                  Öffnen
+                  {tr("Öffnen", "Open")}
                 </button>
               ) : null}
             </span>
@@ -148,17 +150,17 @@ function Numbers({ quality }: { quality: Quality[] }) {
   if (decided.length === 0) return null;
   return (
     <section className="numbers">
-      <h2>Letzte 30 Tage</h2>
+      <h2>{tr("Letzte 30 Tage", "Last 30 days")}</h2>
       {decided.map((q) => {
         const answers = q.done_right + q.done_wrong;
         return (
           <p key={q.source}>
             <strong>{sourceLabel(q.source)}</strong>{" "}
             {[
-              q.accepted + q.dismissed > 0 ? `${q.accepted} von ${q.accepted + q.dismissed} Vorschlägen angenommen` : "",
-              q.reworded > 0 ? `${q.reworded} umformuliert` : "",
-              q.missed > 0 ? `${q.missed} übersehen` : "",
-              answers > 0 ? `„Erledigt“ ${q.done_right} von ${answers} richtig` : "",
+              q.accepted + q.dismissed > 0 ? tr(`${q.accepted} von ${q.accepted + q.dismissed} Vorschlägen angenommen`, `${q.accepted} of ${q.accepted + q.dismissed} suggestions accepted`) : "",
+              q.reworded > 0 ? tr(`${q.reworded} umformuliert`, `${q.reworded} reworded`) : "",
+              q.missed > 0 ? tr(`${q.missed} übersehen`, `${q.missed} missed`) : "",
+              answers > 0 ? tr(`„Erledigt“ ${q.done_right} von ${answers} richtig`, `“Done” right ${q.done_right} of ${answers} times`) : "",
             ].filter(Boolean).join(", ")}
           </p>
         );

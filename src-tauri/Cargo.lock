@@ -2381,6 +2381,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "mail-parser",
+ "objc2-foundation",
  "rand 0.9.5",
  "reqwest",
  "rusqlite",

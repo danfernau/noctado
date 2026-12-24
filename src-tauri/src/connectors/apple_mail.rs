@@ -13,6 +13,7 @@ use tokio::process::Command;
 use super::{Message, sent};
 use crate::error::{Error, Result};
 use crate::extract::{is_bulk, strip_history};
+use crate::i18n::t;
 
 pub const SOURCE: &str = "mail";
 const SCRIPT: &str = include_str!("apple_mail.js");
@@ -81,7 +82,10 @@ impl AppleMail {
     pub async fn read(&self, refs: &[Ref], now: i64) -> Result<(usize, Vec<Message>)> {
         let mails: Vec<Option<Mail>> = self.ask("read", &serde_json::to_string(refs)?).await?;
         if mails.is_empty() || mails.len() > refs.len() {
-            return Err(Error::other("Apple Mail hat unvollständig geantwortet."));
+            return Err(Error::other(t(
+                "Apple Mail hat unvollständig geantwortet.",
+                "Apple Mail gave an incomplete answer.",
+            )));
         }
         let messages = refs
             .iter()
@@ -97,19 +101,28 @@ impl AppleMail {
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .output();
-        let out = tokio::time::timeout(TIMEOUT, run)
-            .await
-            .map_err(|_| Error::other("Apple Mail antwortet nicht."))??;
+        let out = tokio::time::timeout(TIMEOUT, run).await.map_err(|_| {
+            Error::other(t(
+                "Apple Mail antwortet nicht.",
+                "Apple Mail does not answer.",
+            ))
+        })??;
         if !out.status.success() {
             let text = String::from_utf8_lossy(&out.stderr);
             return Err(if text.contains("-1743") {
                 Error::MailNotAllowed
             } else {
-                Error::other("Apple Mail konnte nicht gelesen werden, nächster Versuch gleich.")
+                Error::other(t(
+                    "Apple Mail konnte nicht gelesen werden, nächster Versuch gleich.",
+                    "Apple Mail could not be read, next try in a moment.",
+                ))
             });
         }
         serde_json::from_slice::<Option<T>>(&out.stdout)?.ok_or_else(|| {
-            Error::other("Apple Mail ist geschlossen. Noctado liest weiter, sobald es offen ist.")
+            Error::other(t(
+                "Apple Mail ist geschlossen. Noctado liest weiter, sobald es offen ist.",
+                "Apple Mail is closed. Noctado reads on as soon as it is open.",
+            ))
         })
     }
 }

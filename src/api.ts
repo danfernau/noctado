@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Language } from "./i18n";
 
 export type Status = "suggested" | "open" | "done" | "dismissed";
 
@@ -73,6 +74,9 @@ export type View = {
   speech: boolean;
   /** Not seen the introduction yet. */
   welcome: boolean;
+  language: Language;
+  /** What the user chose; null goes by the Mac. */
+  language_choice: Language | null;
   /** "HH:MM" and minutes, for to-dos without their own. */
   remind_at: string;
   remind_before: number;
@@ -102,6 +106,7 @@ export const api = {
   renameTodo: (id: number, title: string) => invoke("rename_todo", { id, title }),
   setSchedule: (id: number, schedule: Schedule) => invoke("set_schedule", { id, schedule }),
   setReminders: (at: string, before: number) => invoke("set_reminders", { at, before }),
+  setLanguage: (language: Language | null) => invoke("set_language", { language }),
   declineDone: (id: number, no: boolean) => invoke("decline_done", { id, no }),
   postpone: (id: number, due: string | null) => invoke("postpone", { id, due }),
   reopenTodo: (id: number) => invoke("reopen_todo", { id }),

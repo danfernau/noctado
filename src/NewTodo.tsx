@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, onSpeech } from "./api";
+import { t } from "./i18n";
 
 export type Mode = "type" | "speak";
 
@@ -60,7 +61,7 @@ export function NewTodo(p: { start: Mode; speech: boolean; onClose: (id?: number
     run(async () => {
       const final = (listening ? await finish() : text).trim();
       if (final) p.onClose(await api.addTodo(final, voice));
-      else if (voice) setError("Nichts verstanden.");
+      else if (voice) setError(t("Nichts verstanden.", "Nothing understood."));
       else p.onClose();
     });
   const cancel = () => {
@@ -85,19 +86,19 @@ export function NewTodo(p: { start: Mode; speech: boolean; onClose: (id?: number
         onKeyDown={(e) => {
           if (e.key === "Escape") cancel();
         }}
-        aria-label="Neues To-do"
-        placeholder={listening ? "Ich höre zu …" : "Was ist zu tun?"}
+        aria-label={t("Neues To-do", "New to-do")}
+        placeholder={listening ? t("Ich höre zu …", "Listening …") : t("Was ist zu tun?", "What needs doing?")}
         autoComplete="off"
         maxLength={2000}
       />
       {error ? <span className="error">{error}</span> : null}
       {p.speech ? (
         <button type="button" onClick={() => (listening ? void run(async () => void (await finish())) : listen())}>
-          {listening ? "Stopp" : "Sprechen"}
+          {listening ? t("Stopp", "Stop") : t("Sprechen", "Speak")}
         </button>
       ) : null}
       <button type="submit" disabled={busy}>
-        <kbd>↵</kbd> Sichern
+        <kbd>↵</kbd> {t("Sichern", "Save")}
       </button>
     </form>
   );

@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use crate::error::{Error, Result};
+use crate::i18n::t;
 
 const FINISH_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -69,20 +70,24 @@ impl Speech {
         self.available.load(Ordering::Relaxed)
     }
 
-    pub async fn start(&self) -> Result<()> {
+    /// `language`: "de" or "en", None as the Mac.
+    pub async fn start(&self, language: Option<&str>) -> Result<()> {
         let mut slot = self.running.lock().await;
         *slot = None; // kill_on_drop ends an earlier recording
         let mut child = Command::new(&self.helper)
             .arg("listen")
+            .args(language)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()?;
-        let out = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::other("Aufnahme startet nicht."))?;
+        let out = child.stdout.take().ok_or_else(|| {
+            Error::other(t(
+                "Aufnahme startet nicht.",
+                "The recording does not start.",
+            ))
+        })?;
         let heard = self.heard.clone();
         let reader = tokio::spawn(async move {
             let mut lines = BufReader::new(out).lines();
@@ -106,12 +111,18 @@ impl Speech {
     /// Ends the recording and returns everything that was said.
     pub async fn stop(&self) -> Result<String> {
         let Some(mut run) = self.running.lock().await.take() else {
-            return Err(Error::other("Es läuft keine Aufnahme."));
+            return Err(Error::other(t(
+                "Es läuft keine Aufnahme.",
+                "Nothing is being recorded.",
+            )));
         };
         drop(run.child.stdin.take());
         match tokio::time::timeout(FINISH_TIMEOUT, run.reader).await {
             Ok(Ok(Some(text))) => Ok(text),
-            _ => Err(Error::other("Aufnahme abgebrochen, bitte noch einmal.")),
+            _ => Err(Error::other(t(
+                "Aufnahme abgebrochen, bitte noch einmal.",
+                "The recording was cut off, please try again.",
+            ))),
         }
     }
 
@@ -124,10 +135,10 @@ impl Speech {
 
 fn explain(code: &str) -> String {
     match code {
-        "denied" => "Noctado darf das Mikrofon nicht nutzen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon.",
-        "nomic" => "Kein Mikrofon gefunden.",
-        "unsupported" => "Deine Sprache wird nicht unterstützt.",
-        _ => "Spracherkennung ist gerade nicht möglich.",
+        "denied" => t("Noctado darf das Mikrofon nicht nutzen. Erlauben unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon.", "Noctado may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone."),
+        "nomic" => t("Kein Mikrofon gefunden.", "No microphone found."),
+        "unsupported" => t("Deine Sprache wird nicht unterstützt.", "Your language is not supported."),
+        _ => t("Spracherkennung ist gerade nicht möglich.", "Speech recognition is not possible right now."),
     }
     .into()
 }
@@ -153,7 +164,7 @@ mod tests {
         let (s, log) = speech(r#"echo '{"text":"Mama"}'; cat; echo '{"final":"Mama anrufen"}'"#);
         s.check().await;
         assert!(s.available());
-        s.start().await.unwrap();
+        s.start(None).await.unwrap();
         assert_eq!(s.stop().await.unwrap(), "Mama anrufen");
         assert_eq!(*log.lock().unwrap(), [Heard::Text("Mama".into())]);
         assert!(s.stop().await.is_err());
@@ -162,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn explains_a_blocked_microphone() {
         let (s, log) = speech(r#"echo '{"error":"denied"}'; exit 1"#);
-        s.start().await.unwrap();
+        s.start(None).await.unwrap();
         assert!(s.stop().await.is_err());
         assert!(matches!(&log.lock().unwrap()[0], Heard::Error(e) if e.contains("Mikrofon")));
     }

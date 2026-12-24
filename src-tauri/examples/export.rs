@@ -21,6 +21,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for c in &cases {
         writeln!(out, "{c}")?;
     }
-    println!("{} Nachrichten in {file}", cases.len());
+    println!("{} messages in {file}", cases.len());
     Ok(())
 }

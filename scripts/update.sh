@@ -13,7 +13,7 @@ OLD="$APP.old"
 
 # A real certificate keeps the app's identity across builds, so macOS remembers permissions.
 ID="$(scripts/identity.sh "Apple Development")"
-[ -n "$ID" ] || { ID=-; echo "Kein gültiges Apple-Development-Zertifikat: macOS fragt nach dem Update neu nach Erlaubnissen."; }
+[ -n "$ID" ] || { ID=-; echo "No valid Apple Development certificate: macOS will ask for permissions again after the update."; }
 pnpm install --frozen-lockfile --silent
 pnpm tauri build --ci --bundles app \
   --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$ID\"}}}"
@@ -22,7 +22,7 @@ codesign --verify --deep --strict "$BUILT"
 # Trial run: if macOS refuses the new build, the installed app stays.
 if ! "$BUILT/Contents/MacOS/noctado" --version ||
   ! "$BUILT/Contents/Resources/llama/llama-server" --version >/dev/null 2>&1; then
-  echo "macOS startet die neue Version nicht. Die installierte bleibt unverändert." >&2
+  echo "macOS does not start the new version. The installed one stays as it is." >&2
   exit 1
 fi
 
@@ -36,7 +36,7 @@ while [ -n "$(running)" ]; do
   n=$((n + 1))
   if [ "$n" -gt 50 ]; then
     rm -rf "$NEW"
-    echo "Noctado lässt sich nicht beenden. Bitte selbst beenden und noch einmal starten." >&2
+    echo "Noctado does not quit. Please quit it yourself and try again." >&2
     exit 1
   fi
   sleep 0.2
@@ -45,5 +45,5 @@ if [ -e "$APP" ]; then mv "$APP" "$OLD"; fi
 mv "$NEW" "$APP"
 rm -rf "$OLD"
 open "$APP"
-echo "Noctado ist aktualisiert und gestartet."
-[ ! -e "$FORMER" ] || echo "Die alte Nox.app liegt noch in „Programme“. Läuft Noctado wie gewünscht, kann sie in den Papierkorb."
+echo "Noctado is updated and running."
+[ ! -e "$FORMER" ] || echo "The old Nox.app is still in Applications. Once Noctado runs as it should, it can go to the bin."

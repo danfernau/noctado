@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, type Every, type Todo } from "./api";
-import { LEADS, REPEATS, isoDay } from "./format";
+import { isoDay, leads as allLeads, repeats } from "./format";
+import { t } from "./i18n";
 
 /** Date, time, rhythm and reminder of one to-do. Enter saves, Esc leaves it as it was. */
 export function Schedule({ todo, usual, usualTime, onClose }: { todo: Todo; usual: number; usualTime: string; onClose: () => void }) {
@@ -11,9 +12,9 @@ export function Schedule({ todo, usual, usualTime, onClose }: { todo: Todo; usua
   const [error, setError] = useState<string>();
 
   // Less than a day before needs a time to count from.
-  const leads = LEADS.filter((l) => l.minutes === 0 || l.minutes >= 1440 || time);
+  const leads = allLeads().filter((l) => l.minutes === 0 || l.minutes >= 1440 || time);
   const known = leads.some((l) => String(l.minutes) === before);
-  const usualLabel = LEADS.find((l) => l.minutes === usual)?.label ?? "keine";
+  const usualLabel = allLeads().find((l) => l.minutes === usual)?.label ?? t("keine", "none");
 
   const save = (cleared = false) =>
     api
@@ -52,29 +53,29 @@ export function Schedule({ todo, usual, usualTime, onClose }: { todo: Todo; usua
       }}
     >
       <label>
-        Fällig
+        {t("Fällig", "Due")}
         <input type="date" value={due} onChange={(e) => setDue(e.target.value)} autoFocus />
       </label>
       <label>
-        Uhrzeit
+        {t("Uhrzeit", "Time")}
         {time ? (
           <span>
             <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-            <button type="button" aria-label="Uhrzeit entfernen" onClick={() => setTime("")}>
+            <button type="button" aria-label={t("Uhrzeit entfernen", "Remove time")} onClick={() => setTime("")}>
               ×
             </button>
           </span>
         ) : (
           <button type="button" className="field" onClick={() => setTime(usualTime)}>
-            keine
+            {t("keine", "none")}
           </button>
         )}
       </label>
       <label>
-        Wiederholen
+        {t("Wiederholen", "Repeat")}
         <select value={repeat} onChange={(e) => setRepeat(e.target.value as Every | "")}>
-          <option value="">nie</option>
-          {REPEATS.map((r) => (
+          <option value="">{t("nie", "never")}</option>
+          {repeats().map((r) => (
             <option key={r.every} value={r.every}>
               {r.label}
             </option>
@@ -82,9 +83,9 @@ export function Schedule({ todo, usual, usualTime, onClose }: { todo: Todo; usua
         </select>
       </label>
       <label>
-        Vorab
+        {t("Vorab", "Early")}
         <select value={known ? before : ""} onChange={(e) => setBefore(e.target.value)}>
-          <option value="">üblich: {usualLabel}</option>
+          <option value="">{t("üblich", "usual")}: {usualLabel}</option>
           {leads.map((l) => (
             <option key={l.minutes} value={l.minutes}>
               {l.label}
@@ -95,11 +96,11 @@ export function Schedule({ todo, usual, usualTime, onClose }: { todo: Todo; usua
       {error ? <p className="error">{error}</p> : null}
       <div>
         <button type="submit">
-          <kbd>↵</kbd> Sichern
+          <kbd>↵</kbd> {t("Sichern", "Save")}
         </button>
         {todo.due ? (
           <button type="button" onClick={() => void save(true)}>
-            Datum entfernen
+            {t("Datum entfernen", "Remove date")}
           </button>
         ) : null}
       </div>

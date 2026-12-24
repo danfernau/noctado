@@ -259,9 +259,10 @@ impl Db {
         let conn = Connection::open_with_flags(path, flags)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < 4 {
-            return Err(Error::other(
+            return Err(Error::other(crate::i18n::t(
                 "Datenbank ist älter. Erst Noctado aktualisieren.",
-            ));
+                "The database is older. Update Noctado first.",
+            )));
         }
         Ok(Self::from(conn))
     }

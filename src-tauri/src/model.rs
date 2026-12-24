@@ -88,9 +88,10 @@ pub async fn download(
     let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != m.sha256 {
         fs::remove_file(&part).await?;
-        return Err(Error::other(
+        return Err(Error::other(crate::i18n::t(
             "Modell ist beschädigt angekommen, bitte erneut laden.",
-        ));
+            "The model arrived damaged, please load it again.",
+        )));
     }
     let path = dir.join(m.file);
     fs::rename(&part, &path).await?;

@@ -8,11 +8,17 @@ use super::microsoft::{Access, Graph};
 use super::{Batch, Message, sent};
 use crate::error::{Error, Result};
 use crate::extract::{is_bulk, strip_history};
+use crate::i18n::t;
 
 pub const ACCESS: Access = Access {
     scope: "offline_access User.Read Mail.Read",
     accounts: "common",
-    denied: "Kein Zugriff aufs Postfach. Meist fehlt die Admin-Freigabe.",
+    denied: || {
+        t(
+            "Kein Zugriff aufs Postfach. Meist fehlt die Admin-Freigabe.",
+            "No access to the mailbox. Usually an admin has to approve first.",
+        )
+    },
 };
 /// Sent mail only matters for what is open now.
 const FIRST_SENT_DAYS: i64 = 1;
@@ -98,10 +104,12 @@ pub async fn sync(graph: &mut Graph, folder: Folder, cursor: Option<&str>) -> Re
     }
     let page: Page = graph.ok(res)?.json().await?;
     let more = page.next.is_some();
-    let cursor = page
-        .next
-        .or(page.delta)
-        .ok_or_else(|| Error::other("Microsoft hat keinen Sync-Stand geliefert."))?;
+    let cursor = page.next.or(page.delta).ok_or_else(|| {
+        Error::other(t(
+            "Microsoft hat keinen Sync-Stand geliefert.",
+            "Microsoft returned no sync state.",
+        ))
+    })?;
     Ok(Batch {
         messages: page
             .value

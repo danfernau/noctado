@@ -1,10 +1,6 @@
 # Using Noctado
 
-The interface is German. Messages can be German or English.
-
-![Suggestions arrive on the list, one is accepted, one dismissed](images/demo.gif)
-
-The real interface with invented messages.
+Interface and messages can be German or English. Noctado starts in the language of the Mac; settings (`⌘,`) → Language changes it at once. Dictation follows that choice. To-dos keep the language of the message they come from.
 
 ## Keys
 

@@ -3,6 +3,7 @@ pub mod db;
 pub mod error;
 pub mod extract;
 pub mod history;
+mod i18n;
 mod keychain;
 mod legacy;
 pub mod llm;
@@ -25,7 +26,7 @@ use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::{ActivationPolicy, AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
@@ -34,6 +35,7 @@ use connectors::{outlook, teams};
 use db::{Schedule, Status, TYPED, Todo, VOICE};
 use error::{Error, Result};
 use history::{Past, Quality, Read};
+use i18n::{LANGUAGE, t};
 use model::QWEN_4B;
 use pipeline::{
     ACCOUNT, CLIENT_ID, CURSOR, Core, Live, MAIL, MAIL_CURSOR, MY_NAME, REMIND_AT, REMIND_BEFORE,
@@ -59,6 +61,9 @@ struct View {
     welcome: bool,
     remind_at: String,
     remind_before: i64,
+    /// "de" or "en", as shown, and what the user chose, None to go by the Mac.
+    language: &'static str,
+    language_choice: Option<String>,
     version: String,
     /// Whether this build looks for newer ones.
     updates: bool,
@@ -82,6 +87,8 @@ fn view(app: AppHandle, core: Noctado, speech: State<Speech>) -> Result<View> {
         welcome: core.db.get(WELCOMED)?.is_none(),
         remind_at: remind.at.format("%H:%M").to_string(),
         remind_before: remind.before,
+        language: i18n::current(),
+        language_choice: core.db.get(LANGUAGE)?,
         version: app.package_info().version.to_string(),
         updates: update::enabled(&app),
         live: core.live(),
@@ -99,7 +106,7 @@ fn set_status(core: Noctado, id: i64, status: Status) -> Result<()> {
 fn rename_todo(core: Noctado, id: i64, title: String) -> Result<()> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() {
-        return Err(Error::other("Kein Text."));
+        return Err(Error::other(t("Kein Text.", "No text.")));
     }
     core.db.rename(id, &title)?;
     core.changed();
@@ -128,6 +135,19 @@ fn set_reminders(core: Noctado, at: String, before: i64) -> Result<()> {
     Ok(())
 }
 
+/// None: as the Mac.
+#[tauri::command]
+fn set_language(app: AppHandle, core: Noctado, language: Option<String>) -> Result<()> {
+    let language = language.filter(|l| l == "de" || l == "en");
+    core.db.set(LANGUAGE, language.as_deref())?;
+    i18n::choose(language.as_deref());
+    renew_menu(&app);
+    core.changed();
+    // What went wrong earlier is kept as text; the next check says it in the new language.
+    core.wake.notify_one();
+    Ok(())
+}
+
 /// macOS does not tell whether notifications are allowed, so the user has to look.
 #[tauri::command]
 fn test_reminder(app: AppHandle) -> Result<()> {
@@ -135,8 +155,12 @@ fn test_reminder(app: AppHandle) -> Result<()> {
         &app,
         remind::Note {
             id: None,
-            title: "Noctado erinnert dich".into(),
-            body: "So sieht eine Erinnerung aus.".into(),
+            title: t("Noctado erinnert dich", "Noctado reminds you").into(),
+            body: t(
+                "So sieht eine Erinnerung aus.",
+                "This is what a reminder looks like.",
+            )
+            .into(),
         },
     )
 }
@@ -238,7 +262,7 @@ fn split_todo(core: Noctado, id: i64) -> Result<()> {
 fn add_todo(core: Noctado, text: String, voice: bool) -> Result<i64> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(Error::other("Kein Text."));
+        return Err(Error::other(t("Kein Text.", "No text.")));
     }
     let source = if voice { VOICE } else { TYPED };
     let id = core.db.add(text, source, chrono::Utc::now().timestamp())?;
@@ -248,8 +272,9 @@ fn add_todo(core: Noctado, text: String, voice: bool) -> Result<i64> {
 }
 
 #[tauri::command]
-async fn speech_start(speech: State<'_, Speech>) -> Result<()> {
-    speech.start().await
+async fn speech_start(core: Noctado<'_>, speech: State<'_, Speech>) -> Result<()> {
+    let language = core.db.get(LANGUAGE)?;
+    speech.start(language.as_deref()).await
 }
 
 #[tauri::command]
@@ -439,7 +464,10 @@ fn disconnect_mail(core: Noctado) -> Result<()> {
 fn open_link(url: &str) -> Result<()> {
     // Links come out of mail data; `open` would also start files and other apps.
     if !url.starts_with("https://") && !url.starts_with("message://%3C") {
-        return Err(Error::other("Link ist nicht verfügbar."));
+        return Err(Error::other(t(
+            "Link ist nicht verfügbar.",
+            "The link is not available.",
+        )));
     }
     std::process::Command::new("/usr/bin/open")
         .arg(url)
@@ -456,27 +484,60 @@ fn show(app: &AppHandle) {
     }
 }
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
+fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let new = MenuItem::with_id(app, "new", "Neues To-do …", true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check", "Jetzt prüfen", true, None::<&str>)?;
-    let setup = MenuItem::with_id(app, "setup", "Quellen und Modell …", true, None::<&str>)?;
+    let new = MenuItem::with_id(
+        app,
+        "new",
+        t("Neues To-do …", "New to-do …"),
+        true,
+        None::<&str>,
+    )?;
+    let check = MenuItem::with_id(
+        app,
+        "check",
+        t("Jetzt prüfen", "Check now"),
+        true,
+        None::<&str>,
+    )?;
+    let setup = MenuItem::with_id(
+        app,
+        "setup",
+        t("Quellen und Modell …", "Sources and model …"),
+        true,
+        None::<&str>,
+    )?;
     let auto = CheckMenuItem::with_id(
         app,
         "auto",
-        "Bei Anmeldung starten",
+        t("Bei Anmeldung starten", "Start at login"),
         true,
         auto_on,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Noctado beenden", true, None::<&str>)?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        t("Noctado beenden", "Quit Noctado"),
+        true,
+        None::<&str>,
+    )?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&new, &check, &setup, &auto, &line, &quit])?;
+    Menu::with_items(app, &[&new, &check, &setup, &auto, &line, &quit])
+}
 
+/// After a change of language or of a check mark.
+fn renew_menu(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("noctado"), menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id("noctado")
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("Noctado")
-        .menu(&menu)
+        .menu(&menu(app)?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -488,7 +549,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 show(tray.app_handle());
             }
         })
-        .on_menu_event(move |app, event| match event.id().as_ref() {
+        .on_menu_event(|app, event| match event.id().as_ref() {
             "check" => app.state::<Arc<Core>>().wake.notify_one(),
             "new" => {
                 show(app);
@@ -506,7 +567,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 } else {
                     launch.enable()
                 };
-                let _ = auto.set_checked(launch.is_enabled().unwrap_or(false));
+                renew_menu(app);
             }
             "quit" => app.exit(0),
             _ => {}
@@ -530,6 +591,7 @@ pub fn run() {
             rename_todo,
             set_schedule,
             set_reminders,
+            set_language,
             test_reminder,
             split_todo,
             decline_done,
@@ -561,7 +623,6 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
-            tray(&handle)?;
             // NOCTADO_DATA_DIR keeps development and tests away from real data.
             let data = match std::env::var_os("NOCTADO_DATA_DIR") {
                 Some(dir) => dir.into(),
@@ -593,6 +654,8 @@ pub fn run() {
                 }),
             )?;
             let core = Arc::new(core);
+            i18n::choose(core.db.get(LANGUAGE)?.as_deref());
+            tray(&handle)?;
             app.manage(core.clone());
             let (app_, core_) = (handle.clone(), core.clone());
             tauri::async_runtime::spawn(async move {
@@ -647,7 +710,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Noctado konnte nicht starten");
+        .expect("Noctado could not start");
 
     app.run(|app, event| match event {
         RunEvent::Reopen { .. } => show(app),

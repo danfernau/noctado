@@ -11,7 +11,7 @@ A Mac app that reads your mail and Teams chats, finds what you have to do, and n
 
 ![A moon looks at Apple Mail, Teams, Slack and Granola in turn. A sentence in each becomes a to-do in Noctado, and two minutes later it looks again](docs/images/sources.gif)
 
-<p align="center"><sub>Animation with invented messages. Apple Mail, Outlook and Teams work today, <strong>Slack and Granola are coming soon</strong>. The app's own interface is still in German.</sub></p>
+<p align="center"><sub>Animation with invented messages. Apple Mail, Outlook and Teams work today, <strong>Slack and Granola are coming soon</strong>.</sub></p>
 
 ## What it does
 
@@ -21,6 +21,10 @@ A Mac app that reads your mail and Teams chats, finds what you have to do, and n
 - **Notices what is done** when a later message says so, and asks. It never ticks anything off by itself.
 - **Merges duplicates**, even in other words and from different sources.
 - **Takes notes** typed or spoken: "call Jana every Monday at 2 pm".
+
+![Suggestions arrive on the list, one is accepted, one dismissed](docs/images/demo.gif)
+
+<p align="center"><sub>The real interface, in English or German. Messages can be in either language too.</sub></p>
 
 You decide with one key: `↵` accept, `X` dismiss, `Z` undo. [All keys and features](docs/usage.md)
 
@@ -65,7 +69,6 @@ The sets are small and cleaner than real mail, so read this as a direction, not 
 - Some mails are read only in part: if the plain text version is a stub and the content is in the HTML part, Noctado sees the stub.
 - Teams usually needs approval by your company's Microsoft admin.
 - Every two weeks, or "the last Friday of the month", are not understood as rhythms.
-- Interface in German only.
 
 ## Try it
 

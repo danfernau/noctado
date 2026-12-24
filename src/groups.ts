@@ -1,10 +1,24 @@
 import type { Todo } from "./api";
 import { DAY, midnight, isoDay } from "./format";
+import { t } from "./i18n";
 
-export type Group = { name: string; todos: Todo[] };
+const NAMES = ["suggested", "overdue", "today", "tomorrow", "week", "nextWeek", "later", "undated", "waiting", "done"] as const;
+export type Name = (typeof NAMES)[number];
+export type Group = { name: Name; todos: Todo[] };
 
-const NAMES = ["Vorschläge", "Überfällig", "Heute", "Morgen", "Diese Woche", "Nächste Woche", "Später", "Ohne Datum", "Warte auf", "Erledigt"] as const;
-type Name = (typeof NAMES)[number];
+export const heading = (name: Name) =>
+  ({
+    suggested: t("Vorschläge", "Suggestions"),
+    overdue: t("Überfällig", "Overdue"),
+    today: t("Heute", "Today"),
+    tomorrow: t("Morgen", "Tomorrow"),
+    week: t("Diese Woche", "This week"),
+    nextWeek: t("Nächste Woche", "Next week"),
+    later: t("Später", "Later"),
+    undated: t("Ohne Datum", "No date"),
+    waiting: t("Warte auf", "Waiting for"),
+    done: t("Erledigt", "Done"),
+  })[name];
 
 /** Weeks begin on Monday. */
 const weekday = (d: Date) => (d.getDay() + 6) % 7;
@@ -14,25 +28,25 @@ export const tomorrow = (now = new Date()) => isoDay(plus(now, 1));
 export const nextMonday = (now = new Date()) => isoDay(plus(now, 7 - weekday(now)));
 
 function when(due: string | null, now: Date): Name {
-  if (!due) return "Ohne Datum";
+  if (!due) return "undated";
   const [y, m, d] = due.split("-").map(Number) as [number, number, number];
   // Rounded: days are 23 or 25 hours long when the clocks change.
   const days = Math.round((new Date(y, m - 1, d).getTime() - midnight(now).getTime()) / DAY);
-  if (days < 0) return "Überfällig";
-  if (days === 0) return "Heute";
-  if (days === 1) return "Morgen";
+  if (days < 0) return "overdue";
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
   const sunday = 6 - weekday(now);
-  if (days <= sunday) return "Diese Woche";
-  if (days <= sunday + 7) return "Nächste Woche";
-  return "Später";
+  if (days <= sunday) return "week";
+  if (days <= sunday + 7) return "nextWeek";
+  return "later";
 }
 
 /** First what needs an answer, then by day, then what others have to do, last what seems done. */
 export function groups(todos: Todo[], now = new Date()): Group[] {
   const by = new Map<Name, Todo[]>(NAMES.map((n) => [n, []]));
-  for (const t of todos) {
-    const name = t.settled !== null ? "Erledigt" : t.status === "suggested" ? "Vorschläge" : t.kind === "waiting" ? "Warte auf" : when(t.due, now);
-    by.get(name)?.push(t);
+  for (const todo of todos) {
+    const name = todo.settled !== null ? "done" : todo.status === "suggested" ? "suggested" : todo.kind === "waiting" ? "waiting" : when(todo.due, now);
+    by.get(name)?.push(todo);
   }
   return NAMES.map((name) => ({ name, todos: by.get(name) ?? [] })).filter((g) => g.todos.length > 0);
 }

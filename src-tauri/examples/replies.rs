@@ -135,9 +135,9 @@ async fn main() {
             }
         }
         for (word, n) in [
-            ("FALSCH", wrong - before.0),
-            ("FEHLT ", missed - before.1),
-            ("DATUM ", dates - before.2),
+            ("WRONG ", wrong - before.0),
+            ("MISSED", missed - before.1),
+            ("DATE  ", dates - before.2),
         ] {
             if n > 0 {
                 println!("{word} #{i:<2} {:?}\n          {raw}", c.body);
@@ -145,7 +145,7 @@ async fn main() {
         }
     }
     println!(
-        "\n{} Nachrichten, {:.1} s/Nachricht\nRichtig: {hit}, falsch: {wrong}, übersehen: {missed}, Datum falsch: {dates}",
+        "\n{} messages, {:.1} s/message\nRight: {hit}, wrong: {wrong}, missed: {missed}, date wrong: {dates}",
         cases.len(),
         took / cases.len() as f64
     );

@@ -5,7 +5,7 @@ src-tauri/gen
 src-tauri/binaries
 .DS_Store
 
-# echte Nachrichten nie committen
+# never commit real messages
 eval/*
 !eval/synthetic.jsonl
 !eval/duplicates-*.json
