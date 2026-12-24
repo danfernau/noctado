@@ -3,7 +3,7 @@ import { DAY, midnight, isoDay } from "./format";
 
 export type Group = { name: string; todos: Todo[] };
 
-const NAMES = ["Erledigt?", "Vorschläge", "Überfällig", "Heute", "Morgen", "Diese Woche", "Nächste Woche", "Später", "Ohne Datum", "Warte auf"] as const;
+const NAMES = ["Vorschläge", "Überfällig", "Heute", "Morgen", "Diese Woche", "Nächste Woche", "Später", "Ohne Datum", "Warte auf", "Erledigt"] as const;
 type Name = (typeof NAMES)[number];
 
 /** Weeks begin on Monday. */
@@ -27,11 +27,11 @@ function when(due: string | null, now: Date): Name {
   return "Später";
 }
 
-/** First what needs an answer, then by day, last what others have to do. */
+/** First what needs an answer, then by day, then what others have to do, last what seems done. */
 export function groups(todos: Todo[], now = new Date()): Group[] {
   const by = new Map<Name, Todo[]>(NAMES.map((n) => [n, []]));
   for (const t of todos) {
-    const name = t.settled !== null ? "Erledigt?" : t.status === "suggested" ? "Vorschläge" : t.kind === "waiting" ? "Warte auf" : when(t.due, now);
+    const name = t.settled !== null ? "Erledigt" : t.status === "suggested" ? "Vorschläge" : t.kind === "waiting" ? "Warte auf" : when(t.due, now);
     by.get(name)?.push(t);
   }
   return NAMES.map((name) => ({ name, todos: by.get(name) ?? [] })).filter((g) => g.todos.length > 0);

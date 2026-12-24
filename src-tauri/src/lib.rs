@@ -175,8 +175,8 @@ fn reopen_todo(core: Noctado, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
-fn past_todos(core: Noctado, query: String) -> Result<Vec<Past>> {
-    core.db.past(&query)
+fn past_todos(core: Noctado, query: String, done: bool) -> Result<Vec<Past>> {
+    core.db.past(&query, done)
 }
 
 #[derive(Serialize)]

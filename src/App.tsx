@@ -31,6 +31,8 @@ export function App() {
   const [adding, setAdding] = useState<Mode>();
   // Here and not in the list, so that a notification can pick one while the settings show.
   const [selected, setSelected] = useState<number>();
+  /** Whether the pane beside the list shows. Here, so that it stays closed after a look at the settings. */
+  const [details, setDetails] = useState(true);
   // Undecided: shown once, then only when asked for.
   const [intro, setIntro] = useState<boolean>();
 
@@ -48,7 +50,9 @@ export function App() {
   }, [show]);
   const pick = useCallback((id: number) => {
     show(false);
-    if (id) setSelected(id);
+    if (!id) return;
+    setSelected(id);
+    setDetails(true);
   }, [show]);
   const load = useCallback(() => {
     api.view().then(setView, (e) => setError(String(e)));
@@ -107,7 +111,7 @@ export function App() {
   ) : settings ? (
     <Setup view={view} onDone={() => show(false)} onWelcome={() => setIntro(true)} />
   ) : (
-    <List view={view} selected={selected} onSelect={setSelected} adding={adding} onAdd={setAdding} onSetup={() => show(true)} onLog={() => lookBack("log")} />
+    <List view={view} selected={selected} onSelect={setSelected} details={details} onDetails={setDetails} adding={adding} onAdd={setAdding} onSetup={() => show(true)} onLog={() => lookBack("log")} />
   );
   return (
     <>

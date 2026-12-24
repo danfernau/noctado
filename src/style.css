@@ -46,6 +46,7 @@ kbd {
 @keyframes live { 50% { opacity: 0.35; } }
 
 .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.cols.wide { grid-template-columns: minmax(0, 1fr); }
 .list { overflow-y: auto; padding-bottom: 8px; }
 h2 { padding: 12px 16px 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
 ul { list-style: none; padding: 0 6px; }
@@ -62,7 +63,20 @@ li[aria-current="true"] { background: var(--select); }
 .title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--slate); font-size: 13px; white-space: nowrap; }
 
+.list.none { display: flex; flex-direction: column; }
+.list.none .empty { flex: 1 0 auto; }
+.finished h2 button { display: inline-flex; vertical-align: bottom; align-items: center; gap: 6px; font-weight: 500; }
+.finished h2 button:hover { color: var(--ink); }
+.finished h2 button::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.finished h2 button[aria-expanded="true"]::before { transform: translateY(-2px) rotate(45deg); }
+.finished .closed .title { font-weight: 400; color: var(--slate); }
+.finished .link { flex: none; font-size: 13px; }
+
 aside { padding: 12px 24px 12px 16px; overflow-y: auto; }
+aside header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+aside header p { min-width: 0; overflow-wrap: anywhere; }
+aside header button { flex: none; width: 28px; height: 28px; margin: -4px -8px -4px 0; border-radius: 8px; font-size: 18px; color: var(--muted); }
+aside header button:hover { color: var(--ink); background: var(--select); }
 .who { font-size: 13px; color: var(--slate); }
 .quote { margin-top: 6px; color: var(--slate); text-wrap: pretty; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .settled:not(.dot) { margin-top: 12px; color: var(--success); text-wrap: pretty; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

@@ -105,7 +105,8 @@ export const api = {
   declineDone: (id: number, no: boolean) => invoke("decline_done", { id, no }),
   postpone: (id: number, due: string | null) => invoke("postpone", { id, due }),
   reopenTodo: (id: number) => invoke("reopen_todo", { id }),
-  pastTodos: (query: string) => invoke<Past[]>("past_todos", { query }),
+  /** `done`: only finished ones, nothing dismissed. */
+  pastTodos: (query: string, done = false) => invoke<Past[]>("past_todos", { query, done }),
   readLog: (query: string) => invoke<{ messages: Read[]; quality: Quality[] }>("read_log", { query }),
   failuresSeen: () => invoke("failures_seen"),
   todoFromMessage: (id: number) => invoke<number>("todo_from_message", { id }),

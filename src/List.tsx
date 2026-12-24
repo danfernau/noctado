@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, connected, type Status, type Todo, type View } from "./api";
+import { useLoaded } from "./History";
 import { type Mode, NewTodo } from "./NewTodo";
 import { Schedule } from "./Schedule";
 import { agoLabel, rowLabel, scheduleLabel, sourceLabel } from "./format";
@@ -35,6 +36,37 @@ function Title({ todo, onSave }: { todo: Todo; onSave: (title: string) => void }
   );
 }
 
+/** What is finished, below everything else and folded until asked for. On top what only seems so, until confirmed. */
+function Done({ unsure, open, onOpen, onError }: { unsure: ReactNode[]; open: boolean; onOpen: (open: boolean) => void; onError: (error: string) => void }) {
+  const run = (action: Promise<unknown>) => void action.catch((e) => onError(String(e)));
+  const done = useLoaded(() => api.pastTodos("", true), "", run);
+  if (!done?.length && unsure.length === 0) return null;
+  return (
+    <section className="finished">
+      <h2>
+        <button aria-expanded={open} onClick={() => onOpen(!open)}>
+          Erledigt
+        </button>
+        {unsure.length > 0 ? ` · ${unsure.length} zu bestätigen` : null}
+      </h2>
+      {open ? (
+        <ul>
+          {unsure}
+          {done?.map((t) => (
+            <li key={t.id} className="closed">
+              <span className="title">{t.title}</span>
+              <span className="meta">{t.closed_at ? agoLabel(t.closed_at) : ""}</span>
+              <button className="link" onClick={() => run(api.reopenTodo(t.id))}>
+                Wieder öffnen
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 type Undo = { id: number; text: string; back: () => Promise<unknown> };
 
 const isDone = (t: Todo) => t.settled !== null || t.status === "open";
@@ -50,6 +82,8 @@ export function List({
   view,
   selected,
   onSelect,
+  details,
+  onDetails,
   adding,
   onAdd,
   onSetup,
@@ -58,6 +92,8 @@ export function List({
   view: View;
   selected?: number;
   onSelect: (id?: number) => void;
+  details: boolean;
+  onDetails: (open: boolean) => void;
   adding?: Mode;
   onAdd: (mode?: Mode) => void;
   onSetup: () => void;
@@ -65,8 +101,13 @@ export function List({
 }) {
   const { speech } = view;
   // The keys follow the order on the screen.
-  const sections = groups(view.todos);
-  const todos = sections.flatMap((s) => s.todos);
+  const [showDone, setShowDone] = useState(false);
+  const all = groups(view.todos);
+  const sections = all.filter((s) => s.name !== "Erledigt");
+  const settled = all.find((s) => s.name === "Erledigt")?.todos ?? [];
+  // Picked by a notification or an undo, it has to show.
+  const unfolded = showDone || settled.some((t) => t.id === selected || t.also.some((a) => a.id === selected));
+  const todos = [...sections.flatMap((s) => s.todos), ...(unfolded ? settled : [])];
   const [editing, setEditing] = useState<number>();
   const [undo, setUndo] = useState<Undo[]>([]);
   const [error, setError] = useState<string>();
@@ -86,6 +127,17 @@ export function List({
   function setSelected(id?: number) {
     if (id !== current?.id) setEditing(undefined);
     onSelect(id);
+  }
+
+  /** An unfinished date form goes away with the pane it is in. */
+  function setDetails(open: boolean) {
+    if (!open) setEditing(undefined);
+    onDetails(open);
+  }
+
+  function editDate(todo: Todo) {
+    onDetails(true);
+    setEditing(todo.id);
   }
 
   function run(action: Promise<unknown>) {
@@ -134,15 +186,19 @@ export function List({
     // except those of the actions it hides.
     if (e.target instanceof Element && e.target.closest(".schedule")) return;
     if (current && editing === current.id && ["enter", "x", "d", "o", "m", "w"].includes(e.key.toLowerCase())) return;
-    // A focused button handles its own Enter; a held key must not clear the whole list.
-    if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
+    // Esc in the line for a new to-do or in the date form is only for that one.
+    if (e.key === "Escape" && ((current && editing === current.id) || (e.target instanceof Element && e.target.closest("form.new")))) return;
+    // A focused button handles its own Enter and Space; a held key must not clear the whole list.
+    if ((e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) return;
     const key = e.key.toLowerCase();
     if (key === "arrowdown" || key === "j") setSelected(todos[index + 1]?.id ?? current?.id);
     else if (key === "arrowup" || key === "k") setSelected(todos[index - 1]?.id ?? current?.id);
     else if (e.repeat) return;
+    else if (key === "escape" && current && details) setDetails(false);
+    else if (key === " " && current) setDetails(!details);
     else if (key === "enter" && current) accept(current);
     else if (key === "x" && current) dismiss(current);
-    else if (key === "d" && current) setEditing(current.id);
+    else if (key === "d" && current) editDate(current);
     else if (key === "m" && current) toTomorrow(current);
     else if (key === "w" && current) toNextWeek(current);
     else if (key === "o" && original) run(api.openSource(original.id));
@@ -162,31 +218,38 @@ export function List({
     list.current?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
   }, [current?.id]);
 
+  function fold(open: boolean) {
+    setShowDone(open);
+    // The selection may not stay on what is hidden now.
+    if (!open && current && current.settled !== null) setSelected(undefined);
+  }
+
+  const row = (t: Todo, group: string) => (
+    <li key={t.id} aria-current={t.id === current?.id} onClick={() => { setSelected(t.id); setDetails(true); }}>
+      <button
+        className={`dot ${t.settled !== null ? "settled" : t.status}`}
+        tabIndex={-1}
+        aria-label={`${acceptLabel(t)}: ${t.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          e.currentTarget.blur();
+          accept(t);
+        }}
+      />
+      <span className="title">{t.title}</span>
+      <span className="meta">
+        {[sourceLabel(t.source), rowLabel(t, group)].filter(Boolean).join(" · ")}
+      </span>
+    </li>
+  );
   const rows = sections.map((s) => (
     <section key={s.name}>
       <h2>{s.name}</h2>
-      <ul>
-        {s.todos.map((t) => (
-          <li key={t.id} aria-current={t.id === current?.id} onClick={() => setSelected(t.id)}>
-            <button
-              className={`dot ${t.settled !== null ? "settled" : t.status}`}
-              tabIndex={-1}
-              aria-label={`${acceptLabel(t)}: ${t.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.currentTarget.blur();
-                accept(t);
-              }}
-            />
-            <span className="title">{t.title}</span>
-            <span className="meta">
-              {[sourceLabel(t.source), rowLabel(t, s.name)].filter(Boolean).join(" · ")}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <ul>{s.todos.map((t) => row(t, s.name))}</ul>
     </section>
   ));
+
+  const finished = <Done unsure={settled.map((t) => row(t, "Erledigt"))} open={unfolded} onOpen={fold} onError={setError} />;
 
   const add = adding ? (
     <NewTodo
@@ -214,12 +277,18 @@ export function List({
     <>
       {add}
       {current ? (
-        <main className="cols">
+        <main className={details ? "cols" : "cols wide"}>
           <div className="list" ref={list}>
             {rows}
+            {finished}
           </div>
-          <aside>
-            <p className="who">{[who(current), sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
+          {details ? <aside>
+            <header>
+              <p className="who">{[who(current), sourceLabel(current.source)].filter(Boolean).join(", ")}</p>
+              <button aria-label="Details schließen" title="Schließen Esc" onClick={() => setDetails(false)}>
+                ×
+              </button>
+            </header>
             <Title key={`${current.id} ${current.title}`} todo={current} onSave={(title) => run(api.renameTodo(current.id, title))} />
             {!current.author || current.quote === current.title ? null : <p className="quote">„{current.quote}“</p>}
             {current.settled !== null ? (
@@ -239,7 +308,7 @@ export function List({
                     <kbd>X</kbd> {current.settled !== null ? "Noch offen" : "Verwerfen"}
                   </button>
                 ) : null}
-                <button onClick={() => setEditing(current.id)}>
+                <button onClick={() => editDate(current)}>
                   <kbd>D</kbd> {scheduleLabel(current) ? `${current.kind === "waiting" ? "Nachfragen: " : ""}${scheduleLabel(current)}` : "Datum setzen"}
                 </button>
                 {current.due === tomorrow() ? null : (
@@ -277,12 +346,17 @@ export function List({
                 </div>
               </section>
             ))}
-          </aside>
+          </aside> : null}
         </main>
       ) : (
-        <main className="empty">
-          <strong>Nichts offen.</strong>
-          Neue Vorschläge erscheinen hier von selbst.
+        <main className="cols wide">
+          <div className="list none">
+            <div className="empty">
+              <strong>Nichts offen.</strong>
+              Neue Vorschläge erscheinen hier von selbst.
+            </div>
+            {finished}
+          </div>
         </main>
       )}
       <Footer view={view} error={error} undo={toast ? undo.at(-1) : undefined} onUndo={revert} onSetup={onSetup} onLog={onLog} />

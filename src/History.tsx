@@ -43,7 +43,7 @@ export function History(p: { view: View; look: Look; onLook: (look: Look) => voi
 }
 
 /** Loads again with every change; an answer to an older question is dropped. */
-function useLoaded<T>(load: () => Promise<T>, query: string, run: (action: Promise<unknown>) => void) {
+export function useLoaded<T>(load: () => Promise<T>, query: string, run: (action: Promise<unknown>) => void) {
   const [value, setValue] = useState<T>();
   useEffect(() => {
     let current = 0;
@@ -158,7 +158,7 @@ function Numbers({ quality }: { quality: Quality[] }) {
               q.accepted + q.dismissed > 0 ? `${q.accepted} von ${q.accepted + q.dismissed} Vorschlägen angenommen` : "",
               q.reworded > 0 ? `${q.reworded} umformuliert` : "",
               q.missed > 0 ? `${q.missed} übersehen` : "",
-              answers > 0 ? `„Erledigt?“ ${q.done_right} von ${answers} richtig` : "",
+              answers > 0 ? `„Erledigt“ ${q.done_right} von ${answers} richtig` : "",
             ].filter(Boolean).join(", ")}
           </p>
         );

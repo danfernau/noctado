@@ -50,6 +50,12 @@ Beim ersten Start erklären drei kurze Schritte (`src/Welcome.tsx`), was Noctado
 
 Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tauri/speech/main.swift`, gebaut von `build.rs`). Auf älteren Systemen fehlt der Knopf. Audio wird nicht gespeichert. Test ohne Mikrofon: `src-tauri/binaries/speech/noctado-speech file aufnahme.wav`.
 
+## Details
+
+`Esc` oder × schließt die Details rechts, die Liste nutzt dann die ganze Breite. Alle Tasten gelten weiter für das markierte To-do. Leertaste oder ein Klick auf ein To-do öffnet sie wieder.
+
+Erledigtes steht eingeklappt ganz unten in der Liste. Verworfenes und die Suche: `⌘F`.
+
 ## Datum, Wiederholung, Erinnerung
 
 `D` setzt Datum, Uhrzeit, Wiederholung und Vorab-Erinnerung. Ein Klick in den Text rechts ändert ihn (`↵` sichert, `Esc` verwirft). Was du änderst, überschreibt das Modell nicht mehr.
@@ -67,7 +73,7 @@ Sprache wird mit dem Modell erkannt, das macOS ab Version 26 mitbringt (`src-tau
 
 Noctado liest auch, was du selbst schreibst: gesendete Mails und eigene Zeilen in Teams.
 
-- **„Erledigt?“:** Sagt eine spätere Nachricht im selben Verlauf, dass ein To-do erledigt ist, fragt Noctado mit Zitat nach. `↵` erledigt, `X` lässt es offen. Von selbst hakt Noctado nie etwas ab. Im Zweifel fragt es nicht (`src-tauri/src/settle.rs`).
+- **Scheint erledigt:** Sagt eine spätere Nachricht im selben Verlauf, dass ein To-do erledigt ist, wandert es nach unten zu „Erledigt“, mit Zitat und bis zur Bestätigung als „zu bestätigen“ gezählt. `↵` erledigt, `X` lässt es offen. Von selbst hakt Noctado nie etwas ab. Im Zweifel fragt es nicht (`src-tauri/src/settle.rs`).
 - **Zusagen:** „Ich schicke dir das bis Freitag“ wird als To-do vorgeschlagen.
 - **Warte auf:** „Kannst du mir den Vertrag schicken?“ wird vorgeschlagen und landet unten in der Liste. Ohne Frist erinnert Noctado nach drei Werktagen ans Nachfragen (`src-tauri/src/outgoing.rs`).
 - Verglichen wird nur innerhalb eines Verlaufs. Wer auf einem anderen Weg antwortet, hakt selbst ab.

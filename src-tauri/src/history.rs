@@ -110,15 +110,16 @@ impl Db {
     }
 
     /// Without a query the finished ones, with one everything that fits.
-    pub fn past(&self, query: &str) -> Result<Vec<Past>> {
+    /// `done`: leaves out what was dismissed, before counting to the limit.
+    pub fn past(&self, query: &str, done: bool) -> Result<Vec<Past>> {
         let conn = self.conn();
         let mut q = conn.prepare(
             "SELECT t.id, t.title, t.status, i.author, i.source, t.closed_at, t.quote
              FROM todos t JOIN items i ON i.id = t.item_id
-             WHERE t.same_as IS NULL
+             WHERE t.same_as IS NULL AND (NOT ?1 OR t.status = 'done')
              ORDER BY t.status IN ('done','dismissed'), t.closed_at DESC, t.id DESC",
         )?;
-        let mut rows = q.query([])?;
+        let mut rows = q.query([done])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
             let past = Past {
@@ -413,10 +414,14 @@ mod tests {
         let (id, _) = db.next_pending().unwrap().unwrap();
         db.finish(id, &[found("Übergabe planen")], &[]).unwrap();
         let todo = db.todos().unwrap()[0].id;
-        assert!(db.past("").unwrap().is_empty(), "not finished yet");
-        assert_eq!(db.past("übergabe JÖRG").unwrap().len(), 1);
+        assert!(db.past("", false).unwrap().is_empty(), "not finished yet");
+        assert_eq!(db.past("übergabe JÖRG", false).unwrap().len(), 1);
         db.set_status(todo, Status::Done).unwrap();
-        assert!(db.past("").unwrap()[0].closed_at.is_some());
+        assert!(db.past("", false).unwrap()[0].closed_at.is_some());
+        let done = || db.past("", true).unwrap().len();
+        assert_eq!(done(), 1);
+        db.set_status(todo, Status::Dismissed).unwrap();
+        assert_eq!((done(), db.past("", false).unwrap().len()), (0, 1));
         db.reopen(todo).unwrap();
         assert_eq!(db.todos().unwrap()[0].status, "open");
     }

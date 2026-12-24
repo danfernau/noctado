@@ -23,12 +23,12 @@ test("on Sunday tomorrow is Monday and this week is over", () => {
   expect(tomorrow(new Date(2026, 11, 31, 23, 59))).toBe("2027-01-01");
 });
 
-test("questions come first and waiting last", () => {
+test("suggestions come first, then waiting, and what seems done last", () => {
   const got = groups([
     todo(1, "2026-12-23", { kind: "waiting" }),
     todo(2, null),
     todo(3, null, { status: "suggested" }),
     todo(4, null, { status: "suggested", settled: "ist raus" }),
   ], new Date(2026, 11, 23));
-  expect(got.map((g) => g.name)).toEqual(["Erledigt?", "Vorschläge", "Ohne Datum", "Warte auf"]);
+  expect(got.map((g) => g.name)).toEqual(["Vorschläge", "Ohne Datum", "Warte auf", "Erledigt"]);
 });
