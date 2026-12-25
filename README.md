@@ -3,6 +3,8 @@
 <p align="center"><strong>Your to-do list that fills itself.</strong><br>
 A Mac app that reads your mail and Teams chats, finds what you have to do, and never sends a word of it anywhere.</p>
 
+<p align="center"><a href="https://noctado.com">noctado.com</a></p>
+
 <p align="center">
   <a href="https://github.com/danfernau/noctado/actions/workflows/ci.yml"><img src="https://github.com/danfernau/noctado/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
@@ -87,6 +89,10 @@ pnpm update-app               # builds and puts Noctado into Applications
 ```
 
 On first start it loads the model (3 GB) and asks for access to Apple Mail. There is no ready-made download yet. [Teams and Outlook](docs/microsoft.md) · [Development](docs/development.md)
+
+## Contributing
+
+Issues and pull requests are welcome: [how to contribute](CONTRIBUTING.md). Please report vulnerabilities [privately](SECURITY.md).
 
 ## License
 
