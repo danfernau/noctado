@@ -1,6 +1,7 @@
 {
   "name": "noctado",
   "description": "Your to-do list that fills itself. Reads mail and chats with a local language model.",
+  "homepage": "https://noctado.com",
   "private": true,
   "license": "MIT",
   "type": "module",
